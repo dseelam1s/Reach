@@ -1,0 +1,173 @@
+# Codemagic CI for Reach (Flutter) — builds iOS on a cloud Mac. No Mac needed.
+# Put this file at the REPO ROOT as codemagic.yaml.
+#
+# ONE-TIME SETUP (~30 min, mostly waiting on Apple):
+#   1. Apple Developer Program ($99/yr) at developer.apple.com — must be active.
+#      Then create an App Store Connect API key (Users and Access > Integrations >
+#      App Store Connect API > Team Keys): save the Issuer ID, Key ID, and the .p8 file.
+#   2. Sign up at codemagic.io with GitHub, add repo dseelam1s/Reach.
+#   3. In Codemagic: Teams > your team > Integrations > Apple Developer Portal —
+#      connect using the API key from step 1.
+#   4. In this file's workflows, the Encrypted(...) values are set in the Codemagic
+#      web UI (each workflow > Environment variables > add as secure):
+#        ios-testflight:
+#          FIREBASE_OPTIONS_DART  = base64 of mobile/lib/firebase_options.dart
+#          GOOGLE_SERVICE_INFO_PLIST = base64 of mobile/ios/Runner/GoogleService-Info.plist
+#          APP_STORE_CONNECT_ISSUER_ID / APP_STORE_CONNECT_KEY_IDENTIFIER /
+#          APP_STORE_CONNECT_PRIVATE_KEY (whole .p8) / CERTIFICATE_PRIVATE_KEY (any random string)
+#        android-play:
+#          FIREBASE_OPTIONS_DART  = base64 of mobile/lib/firebase_options.dart
+#          GOOGLE_SERVICES_JSON   = base64 of mobile/android/app/google-services.json
+#      Upload upload-keystore.jks in the Codemagic UI under code signing
+#      identities, then put its reference name in the android_signing section
+#      below (Codemagic then exposes CM_KEYSTORE_PATH / CM_KEYSTORE_PASSWORD /
+#      CM_KEY_ALIAS / CM_KEY_PASSWORD automatically).
+#      Make the base64 on your PC with:  base64 -w0 <file>   (Linux/Mac)
+#        or on Windows PowerShell: [Convert]::ToBase64String([IO.File]::ReadAllBytes("<file>"))
+#   5. Generate the Android upload keystore once (keep it safe, back it up!):
+#        keytool -genkey -v -keystore upload-keystore.jks -keyalg RSA -keysize 2048 -validity 10000 -alias upload
+#
+# After that, every push to main builds a signed .ipa -> TestFlight
+# and a signed .aab ready for the Play Console.
+
+definitions:
+  scripts:
+    - &flutter_setup
+      name: Flutter setup
+      working_directory: mobile
+      script: |
+        flutter pub get
+    - &firebase_options
+      name: Inject firebase_options.dart (gitignored, from secure env)
+      working_directory: mobile
+      script: |
+        echo "$FIREBASE_OPTIONS_DART" | base64 -d > lib/firebase_options.dart
+        test -s lib/firebase_options.dart && echo "firebase_options.dart OK"
+    - &analyze_gate
+      name: Static analysis gate
+      working_directory: mobile
+      script: |
+        flutter analyze --no-fatal-infos --no-fatal-warnings
+
+workflows:
+  ios-testflight:
+    name: iOS -> TestFlight
+    max_build_duration: 60
+    instance_type: mac_mini_m2
+    environment:
+      flutter: stable
+      xcode: latest
+      cocoapods: default
+      vars:
+        BUNDLE_ID: "com.reachapp.reach"
+        FIREBASE_OPTIONS_DART: Encrypted(...)
+        GOOGLE_SERVICE_INFO_PLIST: Encrypted(...)
+        APP_STORE_CONNECT_ISSUER_ID: Encrypted(...)
+        APP_STORE_CONNECT_KEY_IDENTIFIER: Encrypted(...)
+        APP_STORE_CONNECT_PRIVATE_KEY: Encrypted(...)
+        CERTIFICATE_PRIVATE_KEY: Encrypted(...)
+      ios_signing:
+        distribution_type: app_store
+        bundle_ids:
+          - com.reachapp.reach
+    scripts:
+      - *flutter_setup
+      - *firebase_options
+      - name: Place GoogleService-Info.plist + register in Xcode project
+        working_directory: mobile
+        script: |
+          echo "$GOOGLE_SERVICE_INFO_PLIST" | base64 -d > ios/Runner/GoogleService-Info.plist
+          test -s ios/Runner/GoogleService-Info.plist && echo "plist placed"
+          # flutterfire configure was run on Windows, so the plist is not referenced
+          # in project.pbxproj. Register it (best effort — the app also works from
+          # firebase_options.dart alone, so a patch failure must not fail the build).
+          python3 - <<'EOF' || echo "plist Xcode registration skipped (non-fatal)"
+          import shutil, sys, uuid
+          pbx = 'ios/Runner.xcodeproj/project.pbxproj'
+          src = open(pbx).read()
+          if 'GoogleService-Info.plist' in src:
+              print('plist already in Xcode project, skipping')
+              sys.exit(0)
+          shutil.copy(pbx, pbx + '.bak')
+          def newhash():
+              h = uuid.uuid4().hex[:24].upper()
+              while h in src:
+                  h = uuid.uuid4().hex[:24].upper()
+              return h
+          fr, bf = newhash(), newhash()
+          src = src.replace('/* End PBXFileReference section */',
+              f'\t\t{fr} /* GoogleService-Info.plist */ = {{isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = GoogleService-Info.plist; sourceTree = "<group>"; }};\n/* End PBXFileReference section */', 1)
+          i = src.find('/* Runner */ = {')
+          j = src.find('children = (', i)
+          k = src.find(');', j)
+          src = src[:k] + f'\t\t\t\t{fr} /* GoogleService-Info.plist */,\n' + src[k:]
+          src = src.replace('/* End PBXBuildFile section */',
+              f'\t\t{bf} /* GoogleService-Info.plist in Resources */ = {{isa = PBXBuildFile; fileRef = {fr} /* GoogleService-Info.plist */; }};\n/* End PBXBuildFile section */', 1)
+          idx = 0
+          while True:
+              idx = src.find('isa = PBXResourcesBuildPhase;', idx)
+              if idx == -1:
+                  break
+              fs = src.find('files = (', idx)
+              fe = src.find(');', fs)
+              src = src[:fe] + f'\t\t\t\t{bf} /* GoogleService-Info.plist in Resources */,\n' + src[fe:]
+              idx = fe
+          open(pbx, 'w').write(src)
+          print('plist registered in Xcode project OK')
+          EOF
+      - *analyze_gate
+      - name: Build IPA
+        working_directory: mobile
+        script: |
+          flutter build ipa --release \
+            --build-name=1.0.0 \
+            --build-number=$BUILD_NUMBER
+    artifacts:
+      - mobile/build/ios/ipa/*.ipa
+    publishing:
+      app_store_connect:
+        auth: integration
+        submit_to_testflight: true   # set false to only upload the build
+
+  android-play:
+    name: Android -> Play Console
+    max_build_duration: 60
+    instance_type: linux_x2
+    environment:
+      flutter: stable
+      java: 17
+      vars:
+        FIREBASE_OPTIONS_DART: Encrypted(...)
+        GOOGLE_SERVICES_JSON: Encrypted(...)   # base64 of google-services.json
+      android_signing:
+        - keystore_reference   # <-- replace with the keystore reference name from the Codemagic UI
+    scripts:
+      - *flutter_setup
+      - *firebase_options
+      - name: Inject google-services.json (gitignored, from secure env)
+        working_directory: mobile
+        script: |
+          echo "$GOOGLE_SERVICES_JSON" | base64 -d > android/app/google-services.json
+          test -s android/app/google-services.json && echo "google-services.json OK"
+      - name: Write key.properties
+        working_directory: mobile
+        script: |
+          cat > android/key.properties <<EOF
+          storeFile=$CM_KEYSTORE_PATH
+          storePassword=$CM_KEYSTORE_PASSWORD
+          keyAlias=$CM_KEY_ALIAS
+          keyPassword=$CM_KEY_PASSWORD
+          EOF
+          echo "key.properties written"
+      - *analyze_gate
+      - name: Build app bundle
+        working_directory: mobile
+        script: |
+          flutter build appbundle --release \
+            --build-name=1.0.0 \
+            --build-number=$BUILD_NUMBER
+    artifacts:
+      - mobile/build/app/outputs/bundle/release/app-release.aab
+    publishing:
+      # Upload the .aab to Play Console > Internal testing first.
+      # Automatic Play publishing can be wired later with a Google service account.
