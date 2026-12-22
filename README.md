@@ -9,10 +9,21 @@ lives on your device.
 - **Chats** — end-to-end encrypted messages, images, voice & video calls
 - **Your key** — an 8-digit ID you share; no phone number ever
 
+## How it works
+
+- **Nearby**: BLE + Nearby Connections — discovery, messages, images, no infrastructure
+- **Apart**: server relays E2E-encrypted payloads (NIP-44), WebRTC calls with TURN fallback
+- **Server sees**: ciphertext, short IDs, push tokens. Never plaintext.
+- **iOS mesh layer**: native Swift using MultipeerConnectivity and BLE GATT, bridged to Flutter through platform channels
+
+## Tech stack
+
+Flutter · Dart · Swift (MultipeerConnectivity, CoreBluetooth) · Django REST · WebSockets · WebRTC · Firebase · Bluetooth Low Energy
+
 ## Monorepo
 
 ```
-mobile/     Flutter app (Android, iOS planned)
+mobile/     Flutter app (Android + iOS)
 backend/    Django REST + WebSocket signaling (Render)
 ```
 
@@ -37,8 +48,8 @@ Signing expects `mobile/android/key.properties` + `upload-keystore.jks`
 cd mobile && flutter build appbundle --release
 ```
 
-## Architecture
+## Status
 
-- **Nearby**: BLE + Nearby Connections — discovery, messages, images, no infrastructure
-- **Apart**: server relays E2E-encrypted payloads (NIP-44), WebRTC calls with TURN fallback
-- **Server sees**: ciphertext, short IDs, push tokens. Never plaintext.
+In active development, preparing for App Store and Google Play release.
+
+Built by [Durgareddy Seelam](https://www.linkedin.com/in/durgareddy-seelam-398178256/).
