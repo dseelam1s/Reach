@@ -523,6 +523,16 @@ class DatabaseService {
     return maps.map((m) => Message.fromMap(m)).toList();
   }
 
+  /// My group messages the server hasn't confirmed yet, oldest first.
+  Future<List<Message>> getPendingGroupMessages(String myPubkey) async {
+    final db = await database;
+    final maps = await db.query('messages',
+        where: "status = 'pending' AND senderPubkey = ? AND groupId IS NOT NULL",
+        whereArgs: [myPubkey],
+        orderBy: 'timestamp');
+    return maps.map((m) => Message.fromMap(m)).toList();
+  }
+
   Future<void> updateMessageContent(String id, String content) async {
     final db = await database;
     await db.update('messages', {'content': content},

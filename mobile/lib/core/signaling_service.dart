@@ -22,13 +22,15 @@ class SignalingService {
   bool _disposed = false;
   String? _token;
   Timer? _reconnectTimer;
+  bool _connecting = false;
 
   // Messages (not call signals) that couldn't be sent because the socket was
-  // down. Flushed in order on the next successful connect so group messages
-  // and invites survive a dead socket instead of being silently dropped.
+  // down. Flushed in order on the next successful connect so group invites
+  // survive a dead socket instead of being silently dropped.
   final Queue<Map<String, dynamic>> _outbox = Queue();
   static const _outboxLimit = 200;
-  static const _queueableTypes = {'dm', 'group_dm'};
+  // Not group messages: GroupService keeps its own until they are confirmed.
+  static const _queueableTypes = {'dm'};
 
   /// Called when a call signal arrives (offer/answer/ICE/ended/declined/busy).
   /// Callback receives the full decoded payload map.
@@ -52,7 +54,24 @@ class SignalingService {
     await _doConnect();
   }
 
+  /// Starts connecting unless that is already going on.
+  void ensureConnecting() {
+    if (_isConnected || _connecting || (_reconnectTimer?.isActive ?? false)) {
+      return;
+    }
+    _scheduleReconnect();
+  }
+
   Future<void> _doConnect() async {
+    _connecting = true;
+    try {
+      await _openSocket();
+    } finally {
+      _connecting = false;
+    }
+  }
+
+  Future<void> _openSocket() async {
     if (_disposed) return;
 
     // Always fetch a fresh token — handles initial connect and expiry-triggered reconnects
@@ -116,7 +135,7 @@ class SignalingService {
 
   /// Send a signal to a recipient.
   /// Returns true if sent via WebSocket (or queued for delivery on reconnect —
-  /// dm/group_dm only), false if not connected (caller should fallback).
+  /// dm only), false if not connected (caller should fallback).
   /// Call signals are never queued: a stale SDP/ICE payload is useless.
   bool send(Map<String, dynamic> payload) {
     if (!_isConnected || _channel == null) {

@@ -497,6 +497,8 @@ class _AppInitializerState extends State<AppInitializer>
       groupService.setSignaling(signalingService);
       messageService.onGroupInviteData = groupService.handleInvite;
       messageService.onGroupMessage = groupService.handleIncomingGroupMessage;
+      messageService.onGroupAck = groupService.handleAck;
+      messageService.onRetryGroupMessages = groupService.retryPending;
       _groupService = groupService;
 
       // Campfires — ephemeral BLE-only rooms (fire_* packets, never stored)

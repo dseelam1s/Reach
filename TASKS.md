@@ -45,15 +45,19 @@ if a decision is needed.
 - [x] App uses the new Render server (REST + wss signaling)
 - [x] iOS push + call code prep; brother's steps are in
   `mobile/ios/PUSH_SETUP.md`
+- [x] Group messages: waiting / sent / failed, confirmed by the server, kept
+  across restarts
 
 ## Next, in order
 
-- [ ] Group messages look sent at once: show waiting/failed, have the
-  server confirm them, and keep unsent ones across an app restart
+- [ ] Group messages don't send a push notification, so members with Reach
+  closed only see them when they open it
 - [ ] Bluetooth messages: show "Delivered" from a receipt that can't be
   faked, and resend through the server if none comes
 - [ ] Call relay (TURN) username and password are in the app's source: get
   new ones and hand them out from the server instead
+- [ ] iPhone: unsent and Bluetooth photos are saved with their full path,
+  which changes when the app is updated; save only the file name
 - [ ] Android's permanent mesh notification still says "BitChat"; rename
   it to Reach
 - [ ] Real-phone test fixes: whatever the two-iPhone mesh test finds

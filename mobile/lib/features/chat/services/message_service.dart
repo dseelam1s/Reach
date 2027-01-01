@@ -195,6 +195,12 @@ class MessageService {
   /// Returns true if the payload was consumed (used to ack pending rows).
   Future<bool> Function(Map<String, dynamic> payload)? onGroupMessage;
 
+  /// The server accepted (or refused) one of my group messages.
+  Future<void> Function(String messageId, bool accepted)? onGroupAck;
+
+  /// Time to try unsent group messages again.
+  void Function()? onRetryGroupMessages;
+
   /// Clink handshake packets (tap-phones contact swap) — BLE only, never stored.
   void Function(Message message)? onClinkSignal;
 
@@ -269,6 +275,10 @@ class MessageService {
         // Use updateMessageStatusIfHigher — if message is already 'delivered'
         // or 'read', the ack must not regress it back to 'sent'.
         final message = await _dbService.getMessage(messageId);
+        if (message?.groupId != null) {
+          await onGroupAck?.call(messageId, payload['status'] != 'failed');
+          return;
+        }
         if (message != null) await _setStatus(message, 'sent');
         _acks.remove(messageId)?.complete();
       }
@@ -1487,6 +1497,7 @@ class MessageService {
     final myPubkey = _keyManager.publicKey;
     if (myPubkey == null) return;
     final pending = await _dbService.getPendingMessages(myPubkey);
+    onRetryGroupMessages?.call();
     // Catches messages written in the moment the contact was being resolved,
     // and ones stranded by app versions that never moved them.
     if (pending.any((m) => Contact.isPlaceholder(m.receiverPubkey))) {

@@ -46,7 +46,6 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
   bool _isRecording = false;
   int _recordSecs = 0;
   Timer? _recordTimer;
-  bool _sendingMedia = false;
   List<Map<String, dynamic>>? _serverMembers;
 
   // Stable colour per senderLabel so 'Member 3' keeps one colour.
@@ -103,15 +102,8 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
     );
     debugPrint('[group-media] picker returned: ${picked?.path}');
     if (picked == null || !mounted) return;
-    setState(() => _sendingMedia = true);
-    final ok = await widget.groupService
+    await widget.groupService
         .sendGroupImage(widget.groupId, File(picked.path));
-    if (!mounted) return;
-    setState(() => _sendingMedia = false);
-    if (!ok) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-          content: Text('Couldn\'t send the photo — check your connection')));
-    }
   }
 
   Future<void> _startRecording() async {
@@ -137,15 +129,8 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
     final secs = _recordSecs;
     if (mounted) setState(() => _isRecording = false);
     if (!send || path == null || secs < 1) return;
-    setState(() => _sendingMedia = true);
-    final ok = await widget.groupService
+    await widget.groupService
         .sendGroupVoice(widget.groupId, File(path), secs);
-    if (!mounted) return;
-    setState(() => _sendingMedia = false);
-    if (!ok) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-          content: Text('Couldn\'t send the voice note — check your connection')));
-    }
   }
 
   Future<void> _load() async {
@@ -154,10 +139,13 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
     // Being in the room means you've seen it — clears the unread badge.
     await widget.dbService.markGroupMessagesRead(widget.groupId, widget.myPubkey);
     if (!mounted) return;
+    // A status change must not pull someone away from older messages.
+    final hasNew = msgs.lastOrNull?.id != _messages.lastOrNull?.id;
     setState(() {
       _group = group;
       _messages = msgs;
     });
+    if (!hasNew) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (_scrollController.hasClients) {
         _scrollController.jumpTo(_scrollController.position.maxScrollExtent);
@@ -465,18 +453,12 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
                     : Row(
                         children: [
                           IconButton(
-                            onPressed: _sendingMedia ? null : _pickAndSendImage,
+                            onPressed: _pickAndSendImage,
                             tooltip: 'Send a photo',
-                            icon: _sendingMedia
-                                ? const SizedBox(
-                                    width: 20,
-                                    height: 20,
-                                    child: CircularProgressIndicator(
-                                        strokeWidth: 2))
-                                : Icon(Icons.add_photo_alternate_outlined,
-                                    color: isDark
-                                        ? AppColors.darkTextMuted
-                                        : AppColors.textMuted),
+                            icon: Icon(Icons.add_photo_alternate_outlined,
+                                color: isDark
+                                    ? AppColors.darkTextMuted
+                                    : AppColors.textMuted),
                           ),
                           Expanded(
                             child: Container(
@@ -605,7 +587,19 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
                 if (m.type == 'image')
                   ClipRRect(
                     borderRadius: BorderRadius.circular(10),
-                    child: CachedNetworkImage(
+                    child: m.content.startsWith('local:')
+                        ? Image.file(
+                            File(m.content.substring(6)),
+                            width: 210,
+                            fit: BoxFit.cover,
+                            errorBuilder: (_, __, ___) => const SizedBox(
+                              width: 210,
+                              height: 100,
+                              child: Center(
+                                  child: Icon(Icons.broken_image_outlined)),
+                            ),
+                          )
+                        : CachedNetworkImage(
                       imageUrl: m.content,
                       width: 210,
                       fit: BoxFit.cover,
@@ -655,8 +649,46 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
               ],
             ),
           ),
+          if (isMe) _status(m),
         ],
       ),
+    );
+  }
+
+  /// Like one-to-one chats: a word under the newest message I sent, and under
+  /// any that hasn't gone out.
+  Widget _status(Message m) {
+    if (m.status == 'failed') {
+      return GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () => widget.groupService.retryMessage(m.id),
+        child: const Padding(
+          padding: EdgeInsets.fromLTRB(16, 6, 0, 10),
+          child: Text('Not sent · Tap to retry',
+              style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.error)),
+        ),
+      );
+    }
+    final String label;
+    if (m.status == 'pending') {
+      label =
+          widget.groupService.isConnected ? 'Sending…' : 'Waiting to send';
+    } else if (m.id ==
+        _messages.lastWhere((x) => x.senderPubkey == widget.myPubkey).id) {
+      label = 'Sent';
+    } else {
+      return const SizedBox.shrink();
+    }
+    return Padding(
+      padding: const EdgeInsets.only(top: 2),
+      child: Text(label,
+          style: const TextStyle(
+              fontSize: 10.5,
+              fontWeight: FontWeight.w500,
+              color: AppColors.textMuted)),
     );
   }
 }

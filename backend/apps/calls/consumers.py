@@ -161,11 +161,11 @@ class SignalingConsumer(AsyncWebsocketConsumer):
             if call_id:
                 await self._delete_call_offer(call_id)
 
-    async def _ack(self, message_id):
+    async def _ack(self, message_id, status='sent'):
         await self.send(text_data=json.dumps({
             'type': 'message_ack',
             'messageId': message_id,
-            'status': 'sent',
+            'status': status,
         }))
 
     async def account_deleted(self, event):
@@ -187,11 +187,13 @@ class SignalingConsumer(AsyncWebsocketConsumer):
 
         info = await self._group_fanout_info(group_id, self.pubkey)
         if info is None:
-            return  # not a member — drop
+            await self._ack(message_id, 'failed')  # not a member
+            return
         members, visible, admin_pub, sender_alias, group_name, members_can_message = info
 
         # Announcement mode: only the admin may post — drop member messages.
         if not members_can_message and self.pubkey != admin_pub:
+            await self._ack(message_id, 'failed')
             return
 
         for member_pub in members:
@@ -217,6 +219,9 @@ class SignalingConsumer(AsyncWebsocketConsumer):
             # carries only the label; the body stays group-key encrypted.
             await self._store_group_pending(member_pub, group_id, message_id,
                                             payload, member_pub == admin_pub or visible or self.pubkey == admin_pub)
+
+        # Only now: it is stored for every member.
+        await self._ack(message_id)
 
     @database_sync_to_async
     def _group_fanout_info(self, group_id, sender_pub):
