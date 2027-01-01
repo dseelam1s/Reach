@@ -8,6 +8,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:record/record.dart';
 import 'package:bitchat_messenger/core/server_service.dart';
 import 'package:bitchat_messenger/core/theme.dart';
+import 'package:bitchat_messenger/core/widgets/permission_ui.dart';
 import 'package:bitchat_messenger/core/database_service.dart';
 import 'package:bitchat_messenger/core/widgets/voice_player.dart';
 import 'package:bitchat_messenger/features/chat/models/message.dart';
@@ -94,11 +95,11 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
   }
 
   Future<void> _pickAndSendImage() async {
-    final picked = await ImagePicker().pickImage(
+    final picked = await pickImage(
+      context,
       source: ImageSource.gallery,
-      imageQuality: 70,
-      maxWidth: 1280,
-      maxHeight: 1280,
+      quality: 70,
+      maxSize: 1280,
     );
     debugPrint('[group-media] picker returned: ${picked?.path}');
     if (picked == null || !mounted) return;
@@ -114,7 +115,7 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
   }
 
   Future<void> _startRecording() async {
-    if (!await _recorder.hasPermission()) return;
+    if (!await ensureMicrophone(context) || !mounted) return;
     final dir = await getTemporaryDirectory();
     final path =
         '${dir.path}/grec_${DateTime.now().millisecondsSinceEpoch}.m4a';

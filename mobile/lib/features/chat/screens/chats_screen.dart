@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:bitchat_messenger/core/theme.dart';
+import 'package:bitchat_messenger/core/widgets/permission_ui.dart';
 import 'package:bitchat_messenger/features/contacts/models/contact.dart';
 import 'package:bitchat_messenger/features/chat/models/message.dart';
 import 'package:bitchat_messenger/features/calls/services/call_service.dart';
@@ -329,6 +330,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
       body: Column(
         children: [
           _buildTodayStrip(isDark),
+          const NotificationsNotice(),
           BackupReminder(
             // Look again after Settings, where a backup can be made too.
             key: ValueKey(_profileVisits),

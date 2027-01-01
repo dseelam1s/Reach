@@ -143,6 +143,10 @@ class CallService {
   /// Wired to PeerSettingsService in main.dart.
   bool Function(String pubkey)? isBlocked;
 
+  /// Asks for the microphone (and camera), explaining if they're blocked.
+  /// Wired in main.dart.
+  Future<bool> Function({required bool video})? ensureMediaAccess;
+
   /// Returns null on success, or an error string if the call can't be started.
   Future<String?> startCall(String remotePubkey, {String? remoteName, bool isVideo = false}) async {
     if (isBlocked?.call(remotePubkey) == true) {
@@ -151,6 +155,12 @@ class CallService {
     if (hasActiveCall) return null;
     if (_myPubkey != null && remotePubkey == _myPubkey) return null;
     if (!_signalingService.isConnected) return 'Not connected to server — please wait a moment and try again';
+    if (await ensureMediaAccess?.call(video: isVideo) == false) {
+      return isVideo
+          ? 'Video calls need the microphone and camera.'
+          : 'Calls need the microphone.';
+    }
+    if (hasActiveCall) return null; // one came in while we were asking
 
     final callId = _uuid.v4();
     _currentCall = CallSession(
@@ -165,7 +175,15 @@ class CallService {
     _notifyState();
 
     await _setupPeerConnection();
-    await _startLocalStream(isVideo: isVideo);
+    try {
+      await _startLocalStream(isVideo: isVideo);
+    } catch (e) {
+      debugPrint('[CALL] no microphone/camera: $e');
+      await _endCallLocally(reason: 'no_media');
+      return isVideo
+          ? 'Couldn\'t use the microphone or camera.'
+          : 'Couldn\'t use the microphone.';
+    }
 
     // Capture local ref — _endCallLocally may null this out concurrently
     final pc = _peerConnection;
@@ -235,7 +253,12 @@ class CallService {
     _notifyState();
 
     await _setupPeerConnection();
-    await _startLocalStream(isVideo: isVideo);
+    try {
+      await _startLocalStream(isVideo: isVideo);
+    } catch (e) {
+      // Keep ringing; acceptCall asks again once the user answers.
+      debugPrint('[CALL] no microphone/camera yet: $e');
+    }
 
     // Capture local ref — _endCallLocally may null this out concurrently
     final pc = _peerConnection;
@@ -258,6 +281,7 @@ class CallService {
     _pendingCandidates.clear();
   }
 
+  /// Answers the ringing call. It keeps ringing if there's no microphone.
   Future<void> acceptCall() async {
     final call = _currentCall;
     if (call == null || call.state != CallState.ringing) {
@@ -284,6 +308,8 @@ class CallService {
       debugPrint('[CALL] acceptCall gave up: remote offer never installed');
       return;
     }
+
+    if (_localStream == null && !await _startMediaForAnswer(call)) return;
 
     try {
       final answer = await pc.createAnswer(_sdpConstraints(video: call.isVideo));
@@ -316,6 +342,22 @@ class CallService {
     } catch (e) {
       debugPrint('[CALL] acceptCall failed: $e');
     }
+  }
+
+  /// Getting the microphone failed while it rang: ask now. A video call is
+  /// answered with voice only if just the camera is missing.
+  Future<bool> _startMediaForAnswer(CallSession call) async {
+    if (await ensureMediaAccess?.call(video: false) == false) return false;
+    for (final video in [if (call.isVideo) true, false]) {
+      if (_currentCall?.callId != call.callId) return false; // they hung up
+      try {
+        await _startLocalStream(isVideo: video);
+        return true;
+      } catch (e) {
+        debugPrint('[CALL] media for answer failed (video=$video): $e');
+      }
+    }
+    return false;
   }
 
   Future<void> declineCall() async {

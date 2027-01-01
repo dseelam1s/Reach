@@ -9,6 +9,7 @@ import 'package:bitchat_messenger/core/demo_data.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:bitchat_messenger/core/theme.dart';
+import 'package:bitchat_messenger/core/widgets/permission_ui.dart';
 import 'package:bitchat_messenger/main.dart' show themeNotifier;
 import 'package:bitchat_messenger/features/chat/services/message_service.dart';
 import 'package:bitchat_messenger/features/profile/screens/backup_form.dart';
@@ -160,8 +161,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   }
 
   Future<void> _pickAndUpload(ImageSource source) async {
-    final picker = ImagePicker();
-    final picked = await picker.pickImage(source: source, maxWidth: 512, maxHeight: 512, imageQuality: 85);
+    final picked = await pickImage(context, source: source, maxSize: 512, quality: 85);
     if (picked == null || !mounted) return;
 
     ScaffoldMessenger.of(context).showSnackBar(const SnackBar(

@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:bitchat_messenger/core/theme.dart';
+import 'package:bitchat_messenger/core/widgets/permission_ui.dart';
 import 'package:bitchat_messenger/core/server_service.dart';
 import 'package:bitchat_messenger/features/contacts/models/contact.dart';
 import 'package:bitchat_messenger/features/chat/services/message_service.dart';
@@ -510,7 +511,8 @@ class _RadarScreenState extends State<RadarScreen>
       ),
       body: Column(
         children: [
-          Padding(
+          NearbyStatus(
+            ready: Padding(
             padding: const EdgeInsets.fromLTRB(20, 0, 20, 0),
             child: Row(
               children: [
@@ -526,6 +528,7 @@ class _RadarScreenState extends State<RadarScreen>
                   ),
                 ),
               ],
+            ),
             ),
           ),
           Expanded(

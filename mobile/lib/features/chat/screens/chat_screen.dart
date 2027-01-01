@@ -8,6 +8,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:bitchat_messenger/core/theme.dart';
+import 'package:bitchat_messenger/core/widgets/permission_ui.dart';
 import 'package:bitchat_messenger/features/chat/models/message.dart';
 import 'package:bitchat_messenger/features/calls/services/call_service.dart';
 import 'package:bitchat_messenger/features/chat/services/message_service.dart';
@@ -459,19 +460,18 @@ class _ChatScreenState extends State<ChatScreen>
 
   Future<void> _sendImageMessage() async {
     final hasInternet = widget.messageService.hasInternet;
-    final picker = ImagePicker();
-    final picked = await picker.pickImage(
+    final picked = await pickImage(
+      context,
       source: ImageSource.gallery,
-      imageQuality: hasInternet ? 70 : 30,
-      maxWidth: hasInternet ? 1280 : 640,
-      maxHeight: hasInternet ? 1280 : 640,
+      quality: hasInternet ? 70 : 30,
+      maxSize: hasInternet ? 1280 : 640,
     );
     if (picked == null) return;
     await widget.messageService.sendImageMessage(File(picked.path), _contactPubkey);
   }
 
   Future<void> _startRecording() async {
-    if (!await _recorder.hasPermission()) return;
+    if (!await ensureMicrophone(context) || !mounted) return;
     final dir = await getTemporaryDirectory();
     final path =
         '${dir.path}/rec_${DateTime.now().millisecondsSinceEpoch}.m4a';

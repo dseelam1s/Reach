@@ -70,6 +70,8 @@ class _IncomingCallScreenState extends State<IncomingCallScreen>
   Future<void> _accept() async {
     await widget.callService.acceptCall();
     if (!mounted) return;
+    // Not answered (microphone blocked): stay here so it can be tried again.
+    if (widget.callService.currentCall?.state == CallState.ringing) return;
     Navigator.of(context).pushReplacement(
       MaterialPageRoute(
         builder: (_) => InCallScreen(callService: widget.callService),

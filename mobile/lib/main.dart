@@ -14,6 +14,7 @@ import 'package:bitchat_messenger/core/account_wipe.dart';
 import 'package:bitchat_messenger/core/key_manager.dart';
 import 'package:bitchat_messenger/core/theme.dart';
 import 'package:bitchat_messenger/core/theme_notifier.dart';
+import 'package:bitchat_messenger/core/widgets/permission_ui.dart';
 import 'package:bitchat_messenger/features/contacts/models/contact.dart';
 import 'package:bitchat_messenger/core/database_service.dart';
 import 'package:bitchat_messenger/core/nostr_service.dart';
@@ -482,6 +483,10 @@ class _AppInitializerState extends State<AppInitializer>
       callService.setMyName(keyManager.username);
       _callService = callService;
       callService.isBlocked = messageService.peerSettings.isBlocked;
+      callService.ensureMediaAccess = ({required bool video}) async {
+        final context = navigatorKey.currentContext;
+        return context == null || await ensureCallAccess(context, video: video);
+      };
       await messageService.peerSettings.load(); // before the socket connects
 
       // Wire SignalingService into MessageService for real-time send + receive

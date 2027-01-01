@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io' show Platform;
 import 'dart:typed_data';
+import 'package:flutter_blue_plus/flutter_blue_plus.dart' show BluetoothAdapterState, FlutterBluePlus;
 import 'package:nearby_connections/nearby_connections.dart';
 
 import 'package:bitchat_messenger/core/bounded_set.dart';
@@ -10,6 +11,25 @@ import 'package:bitchat_messenger/features/chat/models/message.dart';
 import 'package:bitchat_messenger/core/database_service.dart';
 import 'package:bitchat_messenger/features/mesh/services/ble_service.dart';
 import 'package:bitchat_messenger/features/mesh/services/multipeer_channel.dart';
+
+/// Calls [onOff] when Bluetooth is switched off and [onOn] when it comes back.
+/// Stays quiet about the state it starts in, unless that is off.
+StreamSubscription<BluetoothAdapterState> watchBluetooth(
+  Stream<BluetoothAdapterState> states, {
+  required void Function() onOff,
+  required void Function() onOn,
+}) {
+  var off = false;
+  return states.listen((state) {
+    if (state == BluetoothAdapterState.off && !off) {
+      off = true;
+      onOff();
+    } else if (state == BluetoothAdapterState.on && off) {
+      off = false;
+      onOn();
+    }
+  }, onError: (_) {});
+}
 
 class BitChatService {
   // nearby_connections is Android-only; null on iOS
@@ -40,6 +60,7 @@ class BitChatService {
   StreamSubscription? _bleMessageSub;
   StreamSubscription? _bleNearbySub;
   StreamSubscription? _multipeerSub;
+  StreamSubscription? _radioSub;
 
   BitChatService({required DatabaseService dbService}) : _dbService = dbService;
 
@@ -84,6 +105,23 @@ class BitChatService {
       _startMesh(),
       _startBle(),
     ]);
+
+    // Switching Bluetooth off kills the GATT server and all connections
+    // without telling us: drop the stale ones, and start over when it's back.
+    _radioSub?.cancel();
+    _radioSub = watchBluetooth(
+      FlutterBluePlus.adapterState,
+      onOff: restartBle, // can't start now; clears who was nearby
+      onOn: () async {
+        await restartBle();
+        if (_nearby == null) return;
+        try { await _nearby.stopAdvertising(); } catch (_) {}
+        try { await _nearby.stopDiscovery(); } catch (_) {}
+        _isAdvertising = false;
+        _isDiscovering = false;
+        await _startMesh();
+      },
+    );
 
     // Periodically check and restart if needed
     _restartTimer = Timer.periodic(const Duration(seconds: 15), (_) {
@@ -613,10 +651,12 @@ class BitChatService {
     if (_myPubkey == null) return;
     _bleActive = false;
     await _bleService.stop();
+    _notifyNearbyChanged();
     await _startBle();
   }
 
   Future<void> stop() async {
+    _radioSub?.cancel();
     _restartTimer?.cancel();
     _cleanupTimer?.cancel();
     _isAdvertising = false;

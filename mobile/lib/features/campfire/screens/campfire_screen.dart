@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:bitchat_messenger/core/theme.dart';
+import 'package:bitchat_messenger/core/widgets/permission_ui.dart';
 import 'package:bitchat_messenger/features/campfire/services/campfire_service.dart';
 import 'package:bitchat_messenger/features/chat/services/message_service.dart';
 import 'package:bitchat_messenger/features/contacts/screens/clink_screen.dart';
@@ -81,11 +82,11 @@ class _CampfireScreenState extends State<CampfireScreen> {
 
   Future<void> _sendPhoto() async {
     // Aggressive compression: this travels over Bluetooth in chunks.
-    final picked = await ImagePicker().pickImage(
+    final picked = await pickImage(
+      context,
       source: ImageSource.gallery,
-      imageQuality: 50,
-      maxWidth: 800,
-      maxHeight: 800,
+      quality: 50,
+      maxSize: 800,
     );
     if (picked == null || !mounted) return;
     final wasBurnOnly = _burnOnly;

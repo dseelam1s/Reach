@@ -38,16 +38,17 @@ if a decision is needed.
 - [x] Sync main's iOS pbxproj MultipeerService.swift target fix into
   this branch
 - [x] Onboarding backup prompt (skippable step + reminder in chat list)
+- [x] Permission-denial recovery (Bluetooth, location, notifications,
+  microphone, camera, photos)
 
 ## Next, in order
 
-- [ ] Permission-denial recovery: if Bluetooth/notifications denied, show
-  clear in-app explanation + button opening system Settings; mesh/Radar
-  must not die silently
 - [ ] Mesh message notifications: notify when a message arrives over
   Bluetooth mesh while app is backgrounded
 - [ ] Honest Sent / Online / visibility states everywhere (audit all
-  status labels against real delivery/presence)
+  status labels against real delivery/presence). Found: "Visible to
+  others" off still advertises over Bluetooth LE (only Nearby Connections
+  stops), and the choice is forgotten on restart
 - [ ] iOS push + call code prep (APNs entitlements/config placeholders,
   CallKit/PushKit wiring ready for brother's Apple account; no secrets)
 - [ ] Update app server URL constants to new Render host

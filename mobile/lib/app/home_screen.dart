@@ -108,6 +108,12 @@ class _HomeScreenState extends State<HomeScreen> {
         _incomingCallShowing = false;
         return;
       }
+      if (widget.callService.currentCall?.state == CallState.ringing) {
+        // Couldn't answer (microphone blocked): ring inside the app instead.
+        _incomingCallShowing = false;
+        _showIncomingCall(session);
+        return;
+      }
       await Navigator.of(context).push(
         MaterialPageRoute(
           builder: (_) => InCallScreen(callService: widget.callService),
