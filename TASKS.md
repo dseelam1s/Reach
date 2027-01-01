@@ -50,11 +50,18 @@ if a decision is needed.
 - [x] Group message notifications, and muting a group
 - [x] Bluetooth messages: "Delivered" from an encrypted receipt, resent and
   sent through the server without one; faked senders are rejected
+- [x] Bluetooth photos are encrypted, and fakes are rejected
 
 ## Next, in order
 
-- [ ] Photos sent over Bluetooth are not encrypted, and the sender's name on
-  them can be faked: encrypt them like texts
+- [ ] Photos and voice notes sent over the internet are uploaded to Cloudinary
+  unencrypted (only the link is encrypted): encrypt them on the phone first,
+  one-to-one and groups. Until then PRIVACY.md is not true for them
+- [ ] Campfire photos go over Bluetooth unencrypted: use the fire's key, as
+  campfire texts do
+- [ ] Texts: someone who captures an encrypted message can send it again under
+  another id, or back to its sender as if from the other person; bind the id
+  and the direction inside the encryption, as photo_cipher.dart does
 - [ ] Call relay (TURN) username and password are in the app's source: get
   new ones and hand them out from the server instead
 - [ ] iPhone: unsent and Bluetooth photos are saved with their full path,

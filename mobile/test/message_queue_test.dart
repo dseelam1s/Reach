@@ -17,6 +17,7 @@ import 'package:bitchat_messenger/core/key_manager.dart';
 import 'package:bitchat_messenger/core/nip44.dart';
 import 'package:bitchat_messenger/core/nostr_service.dart';
 import 'package:bitchat_messenger/core/peer_settings_service.dart';
+import 'package:bitchat_messenger/core/photo_cipher.dart';
 import 'package:bitchat_messenger/core/server_service.dart';
 import 'package:bitchat_messenger/core/signaling_service.dart';
 import 'package:bitchat_messenger/features/chat/models/message.dart';
@@ -94,6 +95,7 @@ class _FakeSocket implements SignalingService {
   dynamic noSuchMethod(Invocation i) => super.noSuchMethod(i);
 }
 
+const pathProvider = MethodChannel('plugins.flutter.io/path_provider');
 const _audioUrl = 'https://cdn.test/voice.m4a';
 
 void main() {
@@ -949,9 +951,11 @@ void main() {
         await settle();
         expect(mesh.sent, isEmpty); // a copy over another connection
 
-        mesh.repeated.add(await fromPeer('never-seen', 'hi'));
+        // A fake with this id came first and was dropped. Here is the real one.
+        mesh.repeated.add(await fromPeer('faked-first', 'hi'));
         await settle();
-        expect(mesh.sent, isEmpty);
+        expect((await db.getMessage('faked-first'))!.content, 'hi');
+        expect(mesh.sent.removeLast().type, 'mesh_receipt');
 
         // After a restart the earlier message is still known.
         await seed('b3', from: peer, to: me, content: 'hi');
@@ -1009,18 +1013,62 @@ void main() {
         mesh.nearbyPubkeys = {peer};
         await start(internet: false);
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-            .setMockMethodCallHandler(
-                const MethodChannel('plugins.flutter.io/path_provider'),
-                (_) async => tmp.path);
+            .setMockMethodCallHandler(pathProvider, (_) async => tmp.path);
         final file = await File('${tmp.path}/pic.jpg').writeAsBytes([1, 2, 3]);
         final id = (await service.sendImageMessage(file, peer))!;
         expect(await status(id), 'pending');
         service.retryPendingMessages();
         await settle();
-        expect(mesh.photos, [base64Encode([1, 2, 3])]);
+        // Sent once, and only the recipient can open it.
+        expect(
+            await PhotoCipher().decrypt(
+                privateKey: peerKey,
+                me: peer,
+                sender: me,
+                messageId: id,
+                data: mesh.photos.single),
+            [1, 2, 3]);
         await receipt(id, await hash([1, 2, 3]));
         expect(await status(id), 'delivered');
       });
+    });
+  });
+
+  test('a Bluetooth photo is saved only if its sender encrypted it', () async {
+    await withServer(() async {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(pathProvider, (_) async => tmp.path);
+      await start(internet: false);
+      Future<void> photo(String id, String content) async {
+        mesh.incoming.add(Message(
+          id: id,
+          senderPubkey: peer,
+          receiverPubkey: me,
+          content: content,
+          type: 'image',
+          timestamp: ago(1),
+          transport: 'bitchat',
+        ));
+        await settle();
+      }
+
+      Future<String> sealed(String id, String key) async =>
+          'base64img:${await PhotoCipher().encrypt(privateKey: key, recipient: me, messageId: id, photo: [4, 5, 6])}';
+
+      await photo('plain', 'base64img:${base64Encode([1, 2, 3])}');
+      await photo('link', 'https://evil.test/p.jpg');
+      await photo('forged', await sealed('forged', keyApi.generatePrivateKey()));
+      await photo('replayed', await sealed('original', peerKey));
+      for (final id in ['plain', 'link', 'forged', 'replayed']) {
+        expect(await db.getMessage(id), isNull, reason: id);
+      }
+      expect(mesh.sent, isEmpty);
+
+      await photo('../real', await sealed('../real', peerKey));
+      final path = (await db.getMessage('../real'))!.content;
+      expect(path, 'local:${tmp.path}/img_ble____real.jpg');
+      expect(await File(path.substring(6)).readAsBytes(), [4, 5, 6]);
+      expect(mesh.sent.single.type, 'mesh_receipt');
     });
   });
 

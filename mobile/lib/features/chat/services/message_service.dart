@@ -13,6 +13,7 @@ import 'package:bitchat_messenger/core/bounded_set.dart';
 import 'package:bitchat_messenger/core/constants.dart';
 import 'package:bitchat_messenger/core/key_manager.dart';
 import 'package:bitchat_messenger/core/nip44.dart';
+import 'package:bitchat_messenger/core/photo_cipher.dart';
 import 'package:bitchat_messenger/core/peer_settings_service.dart';
 import 'package:bitchat_messenger/core/visibility_service.dart';
 import 'package:bitchat_messenger/features/contacts/models/contact.dart';
@@ -33,6 +34,7 @@ class MessageService {
   final Connectivity _connectivity = Connectivity();
   final _nip04 = Nip04(); // kept for backward-compatible decryption
   final _nip44 = Nip44(); // new default encryption
+  final _photoCipher = PhotoCipher();
 
   final _messageController = StreamController<Message>.broadcast();
   String _mode = AppConstants.modeAuto;
@@ -374,7 +376,15 @@ class MessageService {
       await _confirmMeshMessage(message);
     });
     _repeatedSub =
-        _bitchatService.repeatedStream.listen(_confirmMeshMessage);
+        _bitchatService.repeatedStream.listen((message) async {
+      // A fake sent first under the same id was dropped; this may be the real
+      // one. Signals that aren't encrypted are never repeated on purpose.
+      if ((message.meshEncrypted || message.type == 'image') &&
+          await _dbService.getMessage(message.id) == null) {
+        await _onMessageReceived(message);
+      }
+      await _confirmMeshMessage(message);
+    });
     _nearbySub = _bitchatService.nearbyChangedStream.listen(_onNearbyChanged);
     _meshRelayServerSub = _bitchatService.relayToNostrStream.listen(_onMeshRelayToServer);
 
@@ -675,7 +685,7 @@ class MessageService {
   }
 
   /// BLE offline path: read bytes → validate size → copy to stable path →
-  /// base64-encode → send as 180-byte chunks.
+  /// encrypt → send as 180-byte chunks.
   Future<String?> _sendImageViaBle(
     File imageFile,
     String receiverPubkey,
@@ -703,7 +713,12 @@ class MessageService {
       await _dbService.updateMessageContent(messageId, 'local:$stablePath');
       _messageController.add(optimistic.copyWith(content: 'local:$stablePath'));
 
-      final b64 = base64Encode(bytes);
+      final encrypted = await _photoCipher.encrypt(
+        privateKey: _keyManager.privateKey!,
+        recipient: receiverPubkey,
+        messageId: messageId,
+        photo: bytes,
+      );
 
       // Message object carries the sender/receiver/timestamp metadata for chunk headers
       final msg = Message(
@@ -720,7 +735,7 @@ class MessageService {
       final sent = await _bitchatService.sendMediaChunked(
         message: msg,
         mediaType: 'image',
-        base64Data: b64,
+        base64Data: encrypted,
       );
 
       if (!sent) {
@@ -1176,29 +1191,29 @@ class MessageService {
     // Read receipts, group invites, and call signals all need plaintext content.
     final decrypted = message.meshEncrypted ? await _decryptFromMesh(message) : message;
 
-    // Being able to decrypt it is what proves who sent it. Without that, anyone
-    // nearby could write in someone else's name. Exceptions: read receipts from
-    // the server, which checks the sender, and Bluetooth photos.
+    // ── Step 4: Bluetooth photo — decrypt, save to disk, store the path ───────
+    // Every phone nearby receives the pieces, but only the recipient may act.
     final viaMesh = message.transport == 'bitchat';
+    if (viaMesh &&
+        message.type == 'image' &&
+        message.content.startsWith('base64img:')) {
+      if (message.receiverPubkey == _keyManager.publicKey) {
+        await _handleBleReceivedImage(message);
+      }
+      return;
+    }
+
+    // Being able to decrypt it is what proves who sent it. Without that, anyone
+    // nearby could write in someone else's name. Exception: read receipts from
+    // the server, which checks the sender.
     if (decrypted.meshEncrypted
         ? viaMesh || message.type != 'read_receipt'
-        : viaMesh && !message.meshEncrypted && message.type != 'image') {
+        : viaMesh && !message.meshEncrypted) {
       return;
     }
 
     if (decrypted.type == 'mesh_receipt') {
       if (message.meshEncrypted) await _onMeshReceipt(decrypted);
-      return;
-    }
-
-    // ── Step 4: BLE image — decode base64, save to disk, store local path ───────
-    // Must happen before the JSON parse because base64img: content is not JSON.
-    // receiverPubkey guard is critical: BLE is broadcast, every device nearby
-    // receives all chunks — only the intended recipient should save the file.
-    if (decrypted.type == 'image' && decrypted.content.startsWith('base64img:')) {
-      if (decrypted.receiverPubkey == _keyManager.publicKey) {
-        await _handleBleReceivedImage(decrypted);
-      }
       return;
     }
 
@@ -1396,9 +1411,22 @@ class MessageService {
     onMeshMessage?.call(m);
   }
 
-  /// Decode a BLE-received image (base64img: prefix), save bytes to disk, and
+  /// Decrypt a BLE-received image (base64img: prefix), save bytes to disk, and
   /// store the message with a local file path so the bubble can render it.
   Future<void> _handleBleReceivedImage(Message message) async {
+    final List<int> bytes;
+    try {
+      bytes = await _photoCipher.decrypt(
+        privateKey: _keyManager.privateKey!,
+        me: _keyManager.publicKey!,
+        sender: message.senderPubkey,
+        messageId: message.id,
+        data: message.content.substring('base64img:'.length),
+      );
+    } catch (_) {
+      return; // damaged, or not from who it says
+    }
+
     // In-memory dedup: guards against the race where the same chunks arrive
     // twice (e.g. via two connected peers relaying the same transfer).
     if (_processingIds.contains(message.id)) return;
@@ -1412,19 +1440,10 @@ class MessageService {
     }
 
     try {
-      final b64 = message.content.substring(10); // strip 'base64img:'
-
-      // Validate that the string is non-empty before attempting to decode —
-      // a corrupt/truncated chunk assembly would otherwise throw FormatException
-      if (b64.isEmpty) {
-        _processingIds.remove(message.id); // allow retry if more chunks arrive
-        return;
-      }
-
-      final bytes = base64Decode(b64); // throws FormatException on bad base64
-
       final dir = await getApplicationDocumentsDirectory();
-      final path = '${dir.path}/img_ble_${message.id}.jpg';
+      // The id comes from the other phone: keep it from naming another folder.
+      final name = message.id.replaceAll(RegExp(r'[^\w-]'), '_');
+      final path = '${dir.path}/img_ble_$name.jpg';
       await File(path).writeAsBytes(bytes, flush: true);
 
       final stored = message.copyWith(content: 'local:$path', meshEncrypted: false);
@@ -1436,7 +1455,7 @@ class MessageService {
       }
       _resolveUnknownSender(stored.senderPubkey);
     } catch (_) {
-      // Corrupt base64, disk full, or IO error — remove from processing set so
+      // Disk full or IO error — remove from processing set so
       // a clean re-delivery (if sender retransmits) can be processed correctly.
       _processingIds.remove(message.id);
     }
