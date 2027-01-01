@@ -14,6 +14,7 @@ import 'package:bitchat_messenger/features/chat/services/message_service.dart';
 import 'package:bitchat_messenger/features/profile/services/profile_sync_service.dart';
 import 'package:bitchat_messenger/features/chat/screens/chat_screen.dart';
 import 'package:bitchat_messenger/features/contacts/screens/contacts_screen.dart';
+import 'package:bitchat_messenger/features/profile/screens/backup_form.dart';
 import 'package:bitchat_messenger/features/profile/screens/profile_screen.dart';
 import 'package:bitchat_messenger/features/groups/services/group_service.dart';
 import 'package:bitchat_messenger/features/groups/screens/create_group_screen.dart';
@@ -86,6 +87,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
   Map<String, Map<String, dynamic>> _statusByPubkey = {};
   Map<String, Message> _groupLastMsgs = {};
   Map<String, int> _groupUnread = {};
+  int _profileVisits = 0;
 
   @override
   void initState() {
@@ -327,6 +329,20 @@ class _ChatsScreenState extends State<ChatsScreen> {
       body: Column(
         children: [
           _buildTodayStrip(isDark),
+          BackupReminder(
+            // Look again after Settings, where a backup can be made too.
+            key: ValueKey(_profileVisits),
+            account: () {
+              final ms = widget.messageService;
+              final privateKey = ms.privateKey, publicKey = ms.publicKey;
+              if (privateKey == null || publicKey == null) return null;
+              return (
+                privateKey: privateKey,
+                publicKey: publicKey,
+                name: ms.username ?? '',
+              );
+            },
+          ),
           if (nearby.isNotEmpty) _buildNearbyStrip(nearby, isDark),
           if (_groups.isNotEmpty) _buildGroupsStrip(isDark),
           Expanded(
@@ -345,7 +361,10 @@ class _ChatsScreenState extends State<ChatsScreen> {
       MaterialPageRoute(
         builder: (_) => ProfileScreen(messageService: widget.messageService),
       ),
-    ).then((_) => _loadAll());
+    ).then((_) {
+      if (mounted) setState(() => _profileVisits++);
+      _loadAll();
+    });
   }
 
   void _openCalls() {

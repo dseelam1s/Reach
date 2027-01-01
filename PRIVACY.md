@@ -61,4 +61,4 @@ account. If you can't open the app, email us to request deletion and include
 your 8-digit ID.
 
 ## Contact
-durgareddyseelam09@gmail.com
+reach.support9533@gmail.com

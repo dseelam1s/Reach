@@ -11,7 +11,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:bitchat_messenger/core/theme.dart';
 import 'package:bitchat_messenger/main.dart' show themeNotifier;
 import 'package:bitchat_messenger/features/chat/services/message_service.dart';
-import 'package:bitchat_messenger/features/profile/services/backup_password.dart';
+import 'package:bitchat_messenger/features/profile/screens/backup_form.dart';
 import 'package:bitchat_messenger/features/profile/services/backup_service.dart';
 import 'package:bitchat_messenger/features/chat/services/message_backup_service.dart';
 import 'package:bitchat_messenger/core/server_service.dart';
@@ -675,97 +675,25 @@ class _SettingsScreenState extends State<_SettingsScreen> {
     );
   }
 
-  void _showBackupDialog({required bool isUpdate}) {
-    final passwordController = TextEditingController();
-    final confirmController = TextEditingController();
-    bool obscure1 = true;
-    bool obscure2 = true;
-    String? error;
-    bool isLoading = false;
-
-    showDialog(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setLocal) => AlertDialog(
-          title: Text(isUpdate ? 'Update Backup Password' : 'Back Up My Key'),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                if (!isUpdate)
-                  const Padding(
-                    padding: EdgeInsets.only(bottom: 14),
-                    child: Text(
-                      'This password unlocks your account on a new phone. Write it down: we can\'t reset it.',
-                      style: TextStyle(fontSize: 12, color: AppColors.textMuted),
-                    ),
-                  ),
-                TextField(
-                  controller: passwordController,
-                  obscureText: obscure1,
-                  decoration: InputDecoration(
-                    labelText: 'Password',
-                    helperText: 'At least $minBackupPasswordLength characters. Three or four random words work well.',
-                    helperMaxLines: 2,
-                    suffixIcon: IconButton(
-                      icon: Icon(obscure1 ? Icons.visibility_off : Icons.visibility, size: 18),
-                      onPressed: () => setLocal(() => obscure1 = !obscure1),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: confirmController,
-                  obscureText: obscure2,
-                  decoration: InputDecoration(
-                    labelText: 'Confirm password',
-                    suffixIcon: IconButton(
-                      icon: Icon(obscure2 ? Icons.visibility_off : Icons.visibility, size: 18),
-                      onPressed: () => setLocal(() => obscure2 = !obscure2),
-                    ),
-                  ),
-                ),
-                if (error != null) ...[
-                  const SizedBox(height: 8),
-                  Text(error!, style: const TextStyle(fontSize: 11, color: AppColors.error)),
-                ],
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(onPressed: isLoading ? null : () => Navigator.pop(ctx), child: const Text('Cancel')),
-            TextButton(
-              onPressed: isLoading ? null : () async {
-                final pw = passwordController.text;
-                final confirm = confirmController.text;
-                final publicKey = widget.messageService.publicKey;
-                if (publicKey == null) { setLocal(() => error = 'No key found.'); return; }
-                final shortId = Contact.shortIdFor(publicKey);
-                final problem = backupPasswordProblem(pw, shortId: shortId);
-                if (problem != null) { setLocal(() => error = problem); return; }
-                if (pw != confirm) { setLocal(() => error = 'Passwords do not match.'); return; }
-                setLocal(() { isLoading = true; error = null; });
-                final privateKey = widget.messageService.privateKey;
-                if (privateKey == null) { setLocal(() { isLoading = false; error = 'No key found.'; }); return; }
-                final success = await BackupService().backupToServer(privateKey, shortId, pw);
-                if (!ctx.mounted) return;
-                if (success) {
-                  Navigator.pop(ctx);
-                  setState(() { _backupActive = true; _needsNewBackup = false; });
-                  ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Key backed up successfully.')));
-                } else {
-                  setLocal(() { isLoading = false; error = 'Server unreachable. Try again later.'; });
-                }
-              },
-              child: isLoading
-                  ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
-                  : Text(isUpdate ? 'Update' : 'Back Up'),
-            ),
-          ],
-        ),
+  Future<void> _showBackupDialog({required bool isUpdate}) async {
+    final privateKey = widget.messageService.privateKey;
+    final publicKey = widget.messageService.publicKey;
+    if (privateKey == null || publicKey == null) return;
+    final done = await showBackupDialog(
+      context,
+      (
+        privateKey: privateKey,
+        publicKey: publicKey,
+        name: widget.messageService.username ?? '',
       ),
+      isUpdate: isUpdate,
     );
+    if (done && mounted) {
+      setState(() {
+        _backupActive = true;
+        _needsNewBackup = false;
+      });
+    }
   }
 
   Future<void> _backupMessagesNow() async {

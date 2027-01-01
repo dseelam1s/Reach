@@ -64,7 +64,7 @@ no internet. We'd love your feedback.
 ## Categorization
 - App category: Communication
 - Tags: messaging, private, bluetooth, encrypted
-- Contact email: durgareddyseelam09@gmail.com
+- Contact email: reach.support9533@gmail.com
 - Privacy policy URL: (GitHub Pages URL — see LAUNCH_STEPS)
 
 ## Data Safety form — answers

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:bitchat_messenger/core/theme.dart';
 import 'package:bitchat_messenger/core/key_manager.dart';
 import 'package:bitchat_messenger/features/contacts/models/contact.dart';
+import 'package:bitchat_messenger/features/profile/screens/backup_form.dart';
 import 'package:bitchat_messenger/features/profile/services/backup_service.dart';
 
 class OnboardingScreen extends StatefulWidget {
@@ -22,6 +23,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   bool _introDone = false;
   bool _showRestore = false;
   bool _showNamePrompt = false;
+  bool _showBackup = false;
 
   void _onKeysGenerated() {
     setState(() => _showNamePrompt = true);
@@ -45,11 +47,18 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                   onComplete: widget.onComplete,
                   onBack: () => setState(() => _showRestore = false),
                 )
+              : _showBackup
+                  ? _BackupView(
+                      key: const ValueKey('backup'),
+                      keyManager: widget.keyManager,
+                      onComplete: widget.onComplete,
+                    )
               : _showNamePrompt
                   ? _NamePromptView(
                       key: const ValueKey('name'),
                       keyManager: widget.keyManager,
-                      onComplete: widget.onComplete,
+                      onComplete: (_) async =>
+                          setState(() => _showBackup = true),
                     )
                   : !_introDone
                       ? _IntroSlides(
@@ -388,6 +397,51 @@ class _WelcomeViewState extends State<_WelcomeView> {
           ),
 
           const Spacer(flex: 1),
+        ],
+      ),
+    );
+  }
+}
+
+// ── Backup view ──────────────────────────────────────────────────────────────
+
+class _BackupView extends StatelessWidget {
+  const _BackupView(
+      {super.key, required this.keyManager, required this.onComplete});
+  final KeyManager keyManager;
+  final Future<void> Function(KeyManager) onComplete;
+
+  @override
+  Widget build(BuildContext context) {
+    return SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(28, 40, 28, 28),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const Text('Back up your account',
+              style: TextStyle(fontSize: 26, fontWeight: FontWeight.w700)),
+          const SizedBox(height: 10),
+          Text(
+            'There is no phone number or email behind your account. It exists '
+            'only on this phone. Without a backup, a lost phone means a lost '
+            'account.',
+            style: TextStyle(
+                fontSize: 14, color: AppColors.textSecondary, height: 1.5),
+          ),
+          const SizedBox(height: 20),
+          BackupForm(
+            account: (
+              privateKey: keyManager.privateKey!,
+              publicKey: keyManager.publicKey!,
+              name: keyManager.username ?? '',
+            ),
+            cancelLabel: 'Skip for now',
+            onCancel: () async {
+              await BackupService().snoozeReminder(const Duration(days: 1));
+              await onComplete(keyManager);
+            },
+            onDone: () => onComplete(keyManager),
+          ),
         ],
       ),
     );

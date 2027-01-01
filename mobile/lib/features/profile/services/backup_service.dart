@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:bitchat_messenger/core/server_service.dart';
+import 'package:bitchat_messenger/features/contacts/models/contact.dart';
 
 /// Backs up the private key on the server, locked with a password.
 ///
@@ -52,6 +53,22 @@ class BackupService {
     await prefs.remove(_oldPrefKey);
   }
 
+  static const _snoozeKey = 'backup_reminder_after';
+
+  /// Whether to remind the user that a lost phone means a lost account.
+  Future<bool> shouldRemind() async {
+    if (await isBackupActive()) return false;
+    final prefs = await SharedPreferences.getInstance();
+    return DateTime.now().millisecondsSinceEpoch >=
+        (prefs.getInt(_snoozeKey) ?? 0);
+  }
+
+  Future<void> snoozeReminder(Duration time) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setInt(
+        _snoozeKey, DateTime.now().add(time).millisecondsSinceEpoch);
+  }
+
   // ── Keys ─────────────────────────────────────────────────────────────────
 
   static Future<({SecretKey key, String proof})> _derive(
@@ -83,16 +100,30 @@ class BackupService {
 
   // ── Backup ───────────────────────────────────────────────────────────────
 
-  /// Encrypts the private key and uploads it. False if that didn't work.
-  Future<bool> backupToServer(
-      String privateKey, String shortId, String password) async {
+  /// Encrypts the private key and uploads it. True only once the server has
+  /// confirmed it. Signs in and registers first if needed, because onboarding
+  /// gets here before the app has connected.
+  Future<bool> createBackup({
+    required String privateKey,
+    required String publicKey,
+    required String displayName,
+    required String password,
+  }) async {
+    final shortId = Contact.shortIdFor(publicKey);
     final keys = await _derive(password, shortId);
     final box = await _aesGcm.encrypt(utf8.encode(privateKey),
         secretKey: keys.key);
     final blob =
         base64Encode([...box.nonce, ...box.mac.bytes, ...box.cipherText]);
-    final success =
-        await ServerService().backupEncryptedKey(blob, keys.proof);
+    final server = ServerService();
+    Future<bool> upload() => server.backupEncryptedKey(blob, keys.proof);
+    Future<bool> connect() async =>
+        await server.wakeup() &&
+        await server.authenticate(privateKey, publicKey) != null &&
+        await server.registerShortId(shortId, displayName) != null;
+
+    final success = (server.isAuthenticated && await upload()) ||
+        (await connect() && await upload());
     if (success) await _setBackupActive();
     return success;
   }

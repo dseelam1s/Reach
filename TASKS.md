@@ -35,11 +35,12 @@ if a decision is needed.
 - [x] Account deletion (78 app + 17 backend tests passing at that point)
 - [x] Delete-for-everyone offline retry
 - [x] Backup password strength + unauthenticated backup blob fetch fix
+- [x] Sync main's iOS pbxproj MultipeerService.swift target fix into
+  this branch
+- [x] Onboarding backup prompt (skippable step + reminder in chat list)
 
 ## Next, in order
 
-- [ ] Onboarding backup prompt (ask user to create backup during/after
-  onboarding, skippable, honest wording)
 - [ ] Permission-denial recovery: if Bluetooth/notifications denied, show
   clear in-app explanation + button opening system Settings; mesh/Radar
   must not die silently
@@ -51,7 +52,5 @@ if a decision is needed.
   CallKit/PushKit wiring ready for brother's Apple account; no secrets)
 - [ ] Update app server URL constants to new Render host
   (https://reach-backend-1b66.onrender.com + wss signaling)
-- [ ] Sync main's iOS pbxproj MultipeerService.swift target fix into
-  this branch
 - [ ] Real-phone test fixes: whatever the two-iPhone mesh test finds
   (Durgareddy will paste results)
