@@ -131,6 +131,20 @@ class SafetyTests(TransactionTestCase):
         self.notify('call')
         self.assertEqual(self.pushes, ['Incoming Call'])
 
+    def test_deleting_a_message_sends_no_notification(self):
+        for path, ident in (('messages/send/', 'd1'), ('relay/', 'd2')):
+            self.as_alice.post(API + path, {
+                'message_id': ident, 'sender_pubkey': ALICE,
+                'receiver_pubkey': BOB, 'encrypted_content': 'x',
+                'timestamp': 1, 'message_type': 'delete',
+            }, format='json')
+        self.assertEqual(
+            self.over_socket({**self.DM, 'messageType': 'delete'}),
+            (['message_ack'], ['dm']))
+        self.assertEqual(self.pushes, [])
+        self.assertEqual(Message.objects.count(), 2)
+        self.assertEqual(PendingMessage.objects.count(), 1)
+
     def test_mute_expires(self):
         self.set_peer(muted_until=int(time.time()) - 1)
         self.send_rest()

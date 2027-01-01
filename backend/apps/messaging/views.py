@@ -7,7 +7,7 @@ from rest_framework.response import Response
 from bitchat.models import BitChatIdentity, Message
 from apps.common import upload_file
 from apps.push.firebase_utils import send_push  # used in message_send
-from apps.safety.rules import is_blocked, is_muted
+from apps.safety.rules import is_blocked, wants_push
 from .serializers import ReceiptSerializer, SendMessageSerializer
 
 
@@ -43,7 +43,7 @@ def message_send(request):
         },
     )
 
-    if created and not is_muted(data['receiver_pubkey'], sender_pub):
+    if created and wants_push(data['receiver_pubkey'], sender_pub, msg.message_type):
         try:
             identity    = BitChatIdentity.objects.get(pubkey=data['receiver_pubkey'])
             sender_name = data.get('sender_name') or 'Someone'

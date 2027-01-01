@@ -935,7 +935,7 @@ class _ChatScreenState extends State<ChatScreen>
                               msg.senderPubkey == widget.messageService.publicKey;
                           final canRetry = isMe &&
                               msg.status == 'failed' &&
-                              msg.content != '🚫 Message deleted';
+                              msg.content != Message.deletedText;
                           final retryCallback = canRetry
                               ? () => widget.messageService.retryMessage(msg.id)
                               : null;
@@ -1373,7 +1373,7 @@ class _Bubble extends StatelessWidget {
         : (isDark ? AppColors.darkTextPrimary : AppColors.textPrimary);
 
     final isImage = message.type == 'image';
-    final isDeleted = message.content == '🚫 Message deleted';
+    final isDeleted = message.content == Message.deletedText;
 
     Widget? statusIcon;
     if (isMe) {

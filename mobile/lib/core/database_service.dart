@@ -481,8 +481,9 @@ class DatabaseService {
     final maps = await db.query(
       'messages',
       where:
-          '((senderPubkey = ? AND receiverPubkey = ?) OR (senderPubkey = ? AND receiverPubkey = ?)) AND type != ?',
-      whereArgs: [myPubkey, contactPubkey, contactPubkey, myPubkey, 'read_receipt'],
+          '((senderPubkey = ? AND receiverPubkey = ?) OR (senderPubkey = ? AND receiverPubkey = ?)) '
+          "AND type NOT IN ('read_receipt', 'delete')",
+      whereArgs: [myPubkey, contactPubkey, contactPubkey, myPubkey],
       orderBy: 'timestamp DESC',
       limit: limit,
       offset: offset,
@@ -511,12 +512,12 @@ class DatabaseService {
       "AND senderPubkey = ? AND timestamp < ?",
       [myPubkey, cutoff],
     );
-    // Only retry actual chat messages — never retry ephemeral/metadata types
+    // Chat messages, plus the signals that must reach the peer eventually
     final maps = await db.rawQuery(
       "SELECT * FROM messages WHERE status IN ('pending', 'failed') "
       "AND senderPubkey = ? AND groupId IS NULL "
       "AND type IN ('dm', 'text', 'image', 'voice_note', 'reaction', "
-      "'read_receipt')",
+      "'read_receipt', 'delete')",
       [myPubkey],
     );
     return maps.map((m) => Message.fromMap(m)).toList();
@@ -526,6 +527,27 @@ class DatabaseService {
     final db = await database;
     await db.update('messages', {'content': content},
         where: 'id = ?', whereArgs: [id]);
+  }
+
+  /// Replaces a message with "deleted", but only if [sender] wrote it.
+  /// Returns whether there was such a message.
+  Future<bool> tombstoneMessage(String id, String sender) async {
+    final db = await database;
+    final changed = await db.update('messages', {'content': Message.deletedText},
+        where: 'id = ? AND senderPubkey = ?', whereArgs: [id, sender]);
+    return changed > 0;
+  }
+
+  /// True if [sender] already deleted message [id] for everyone — the delete
+  /// can overtake the message when they travel by different routes.
+  Future<bool> wasDeletedBySender(String id, String sender) async {
+    final db = await database;
+    final rows = await db.query('messages',
+        columns: ['id'],
+        where: "type = 'delete' AND replyToId = ? AND senderPubkey = ?",
+        whereArgs: [id, sender],
+        limit: 1);
+    return rows.isNotEmpty;
   }
 
   // Delete a single message by ID
@@ -815,7 +837,10 @@ class DatabaseService {
     final db = await database;
     await db.delete(
       'messages',
-      where: '(senderPubkey = ? AND receiverPubkey = ?) OR (senderPubkey = ? AND receiverPubkey = ?)',
+      // Unsent "delete for everyone" requests must still go out afterwards.
+      where: '((senderPubkey = ? AND receiverPubkey = ?) '
+          'OR (senderPubkey = ? AND receiverPubkey = ?)) '
+          "AND NOT (type = 'delete' AND status IN ('pending', 'failed'))",
       whereArgs: [myPubkey, contactPubkey, contactPubkey, myPubkey],
     );
   }

@@ -11,7 +11,7 @@ from rest_framework_simplejwt.tokens import AccessToken
 
 from bitchat.models import BitChatIdentity, Group, Message, PendingCallOffer, PendingMessage
 from apps.push.firebase_utils import send_push
-from apps.safety.rules import is_blocked, is_muted
+from apps.safety.rules import is_blocked, wants_push
 
 User = get_user_model()
 
@@ -122,7 +122,8 @@ class SignalingConsumer(AsyncWebsocketConsumer):
                         encrypted_content, message_type, timestamp, sender_name, duration,
                     )
                     if saved:
-                        await self._push_notify(recipient_pub, sender_name or 'Someone')
+                        await self._push_notify(
+                            recipient_pub, sender_name or 'Someone', message_type)
 
                     await self._ack(message_id)
 
@@ -312,9 +313,9 @@ class SignalingConsumer(AsyncWebsocketConsumer):
             pass
 
     @database_sync_to_async
-    def _push_notify(self, receiver_pub, sender_name):
+    def _push_notify(self, receiver_pub, sender_name, message_type):
         try:
-            if is_muted(receiver_pub, self.pubkey):
+            if not wants_push(receiver_pub, self.pubkey, message_type):
                 return
             identity = BitChatIdentity.objects.get(pubkey=receiver_pub)
             if identity.push_token_fcm:

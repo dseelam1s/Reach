@@ -1,4 +1,7 @@
 class Message {
+  /// What a message deleted for everyone is replaced with.
+  static const deletedText = '🚫 Message deleted';
+
   final String id;
   final String senderPubkey;
   final String receiverPubkey;

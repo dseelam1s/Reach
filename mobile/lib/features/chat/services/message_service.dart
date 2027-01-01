@@ -850,10 +850,13 @@ class MessageService {
   }
 
   /// Delete for everyone: tombstone locally and tell the peer to do the same.
+  /// The request is queued like a message, so it also works offline.
   Future<void> deleteMessageForEveryone(
       String receiverPubkey, String targetId) async {
     if (_keyManager.publicKey == null) return;
-    await _dbService.updateMessageContent(targetId, '🚫 Message deleted');
+    if (!await _dbService.tombstoneMessage(targetId, _keyManager.publicKey!)) {
+      return; // not my message
+    }
     _messageController.add(Message(
       id: targetId,
       senderPubkey: '',
@@ -863,15 +866,17 @@ class MessageService {
       timestamp: DateTime.now().millisecondsSinceEpoch ~/ 1000,
       status: 'read',
     ));
-    final wire = Message(
+    final request = Message(
       id: _keyManager.generateMessageId(),
       senderPubkey: _keyManager.publicKey!,
       receiverPubkey: receiverPubkey,
-      content: jsonEncode({'__type': 'delete', 'targetId': targetId}),
+      content: '',
+      type: 'delete',
       timestamp: DateTime.now().millisecondsSinceEpoch ~/ 1000,
+      replyToId: targetId,
     );
-    if (_shouldUseOnline()) await _trySendServer(wire);
-    if (_shouldUseOffline()) await _trySendBitChat(wire);
+    await _dbService.insertMessage(request);
+    await _retryMessage(request.id);
   }
 
   /// Delete just from this device.
@@ -905,7 +910,7 @@ class MessageService {
           // Chat messages travel in a 'dm' envelope with the real type in
           // messageType: the server drops an unknown 'text' type and doesn't
           // store 'reaction', so it would be lost if the peer is offline.
-          'type': const {'text', 'image', 'voice_note', 'reaction'}
+          'type': const {'text', 'image', 'voice_note', 'reaction', 'delete'}
                   .contains(message.type)
               ? 'dm'
               : message.type,
@@ -1235,7 +1240,23 @@ class MessageService {
           case 'delete':
             final targetId = parsed['targetId'] as String? ?? '';
             if (targetId.isEmpty) return;
-            await _dbService.updateMessageContent(targetId, '🚫 Message deleted');
+            if (await _dbService.hasSeenMessage(decrypted.id)) return;
+            // Remembered, in case the message itself is still on its way.
+            await _dbService.insertMessage(Message(
+              id: decrypted.id,
+              senderPubkey: decrypted.senderPubkey,
+              receiverPubkey: decrypted.receiverPubkey,
+              content: '',
+              type: 'delete',
+              timestamp: decrypted.timestamp,
+              status: 'read',
+              transport: decrypted.transport,
+              replyToId: targetId,
+            ));
+            if (!await _dbService.tombstoneMessage(
+                targetId, decrypted.senderPubkey)) {
+              return;
+            }
             _messageController.add(Message(
               id: targetId,
               senderPubkey: decrypted.senderPubkey,
@@ -1249,7 +1270,10 @@ class MessageService {
         }
       }
     } catch (_) {}
-    final storedMessage = toStore;
+    final storedMessage = await _dbService.wasDeletedBySender(
+            toStore.id, toStore.senderPubkey)
+        ? toStore.copyWith(content: Message.deletedText)
+        : toStore;
 
     // ── Step 6: Regular text / image (URL) / voice_note messages ────────────
     // In-memory guard prevents duplicate emit when Nostr + BLE deliver
@@ -1288,6 +1312,9 @@ class MessageService {
     // DB dedup: handles app-restart scenarios where the message already landed
     final seen = await _dbService.hasSeenMessage(message.id);
     if (seen) return;
+    if (await _dbService.wasDeletedBySender(message.id, message.senderPubkey)) {
+      return;
+    }
 
     try {
       final b64 = message.content.substring(10); // strip 'base64img:'
@@ -1446,7 +1473,7 @@ class MessageService {
       if (message == null ||
           message.senderPubkey != _keyManager.publicKey ||
           (message.status != 'pending' && message.status != 'failed') ||
-          message.content == '🚫 Message deleted') {
+          message.content == Message.deletedText) {
         return;
       }
       // No key to encrypt to yet — stays queued until the contact resolves.
@@ -1535,6 +1562,12 @@ class MessageService {
           if (message.replySnippet != null)
             'replySnippet': message.replySnippet,
         }),
+      );
+    }
+    if (message.type == 'delete') {
+      return message.copyWith(
+        content:
+            jsonEncode({'__type': 'delete', 'targetId': message.replyToId}),
       );
     }
     if (message.type == 'reaction') {

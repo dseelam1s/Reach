@@ -641,6 +641,86 @@ void main() {
     });
   });
 
+  group('delete for everyone', () {
+    Future<void> receive(String id, Object content, {String type = 'text'}) async =>
+        service.handleWebSocketPayload({
+          'type': 'dm',
+          'messageId': id,
+          'senderPubkey': peer,
+          'encryptedContent': await Nip44().encrypt(
+              peerKey, me, content is String ? content : jsonEncode(content)),
+          'timestamp': ago(1),
+          'messageType': type,
+        });
+    Map<String, String> delete(String target) =>
+        {'__type': 'delete', 'targetId': target};
+    Future<String?> content(String id) async =>
+        (await db.getMessage(id))?.content;
+
+    test('done offline, reaches the peer later, even after clearing the chat',
+        () async {
+      await withServer(() async {
+        await seed('oops', status: 'delivered');
+        await start(internet: false);
+        await service.deleteMessageForEveryone(peer, 'oops');
+        expect(await content('oops'), Message.deletedText);
+        expect(restSent, isEmpty);
+        // The request itself never shows up as a chat message.
+        expect((await db.getMessages(me, peer)).map((m) => m.id), ['oops']);
+        await service.deleteConversation(peer);
+
+        await start(internet: true);
+        expect(restSent.single['message_type'], 'delete');
+        expect(
+          jsonDecode(await openAsPeer(
+              restSent.single['encrypted_content'] as String)),
+          delete('oops'),
+        );
+        service.retryPendingMessages();
+        await settle();
+        expect(restSent, hasLength(1)); // only once
+      });
+    });
+
+    test('goes out over Bluetooth when the peer comes near', () async {
+      await withServer(() async {
+        await seed('oops', status: 'delivered');
+        await start(internet: false);
+        await service.deleteMessageForEveryone(peer, 'oops');
+        mesh.isActive = true;
+        mesh.nearbyPubkeys = {peer};
+        mesh.nearby.add({peer});
+        await settle();
+        expect(mesh.sent.single.type, 'delete');
+      });
+    });
+
+    test('works for the sender only', () async {
+      await withServer(() async {
+        await start(internet: true);
+        await seed('mine');
+        await seed('theirs', from: peer, to: me);
+        await receive('d1', delete('mine'));
+        await receive('d2', delete('theirs'), type: 'delete');
+        expect(await content('mine'), 'hello');
+        expect(await content('theirs'), Message.deletedText);
+
+        await service.deleteMessageForEveryone(peer, 'theirs-2');
+        await settle();
+        expect(restSent.where((m) => m['message_type'] == 'delete'), isEmpty);
+      });
+    });
+
+    test('also hides a message that arrives after its deletion', () async {
+      await withServer(() async {
+        await start(internet: true);
+        await receive('d3', delete('late'), type: 'delete');
+        await receive('late', 'secret');
+        expect(await content('late'), Message.deletedText);
+      });
+    });
+  });
+
   group('wire format on retry', () {
     test('keeps the quoted reply', () async {
       await withServer(() async {
