@@ -42,6 +42,7 @@ if a decision is needed.
   microphone, camera, photos)
 - [x] Mesh message notifications while the app is in the background
 - [x] Honest Sent / Online / visibility states
+- [x] App uses the new Render server (REST + wss signaling)
 
 ## Next, in order
 
@@ -55,7 +56,5 @@ if a decision is needed.
   faked, and resend through the server if none comes
 - [ ] Android's permanent mesh notification still says "BitChat"; rename
   it to Reach
-- [ ] Update app server URL constants to new Render host
-  (https://reach-backend-1b66.onrender.com + wss signaling)
 - [ ] Real-phone test fixes: whatever the two-iPhone mesh test finds
   (Durgareddy will paste results)

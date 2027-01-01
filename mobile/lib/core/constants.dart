@@ -5,11 +5,11 @@ class AppConstants {
   // For local testing: use your PC's local network IP (run `ipconfig` to find it)
   // e.g. 'http://192.168.1.5:8000'
   // Change to your production URL before release.
-  static const String serverBaseUrl = 'https://messanger-backend-1.onrender.com';
+  static const String serverBaseUrl = 'https://reach-backend-1b66.onrender.com';
 
   // WebSocket signaling server — same host as REST, different scheme
   // http → ws, https → wss
-  static const String signalingUrl = 'wss://messanger-backend-1.onrender.com/ws/signal/';
+  static const String signalingUrl = 'wss://reach-backend-1b66.onrender.com/ws/signal/';
 
   // BitChat mesh settings
   static const int defaultTTL = 5;
