@@ -34,3 +34,6 @@ logs
 mobile/android/upload-keystore.jks
 mobile/android/key.properties
 mobile/android/keystore_password.txt
+
+# Apple push keys
+*.p8
