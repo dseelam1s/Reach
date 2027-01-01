@@ -551,7 +551,10 @@ class _ChatScreenState extends State<ChatScreen>
       if (messageId != null) {
         final msgs = await widget.messageService.getChatMessages(_contactPubkey, limit: 10);
         final msg = msgs.where((m) => m.id == messageId).firstOrNull;
-        anySent = msg == null || msg.status != 'pending';
+        // Nearby, it is on its way and only waits for their confirmation.
+        anySent = msg == null ||
+            msg.status != 'pending' ||
+            widget.messageService.nearbyUsers.contains(_contactPubkey);
       }
     } catch (_) {}
 
@@ -1387,7 +1390,7 @@ class _Bubble extends StatelessWidget {
         statusIcon = Icon(Icons.error_outline, size: 12, color: AppColors.error);
       } else if (message.transport == 'server' && isLatestOutgoing) {
         // Status word under the newest outgoing message only (iMessage
-        // style) — server messages only; BLE/offline needs no receipt.
+        // style).
         // Read receipts intentionally not surfaced: 'read' shows as
         // 'Delivered'.
         final label = switch (message.status) {

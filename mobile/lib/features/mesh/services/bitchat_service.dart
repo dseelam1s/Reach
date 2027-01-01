@@ -50,7 +50,7 @@ class BitChatService {
   final DatabaseService _dbService;
   final _messageController = StreamController<Message>.broadcast();
   final _relayToNostrController = StreamController<Message>.broadcast();
-  final _deliveryReceiptController = StreamController<Map<String, String>>.broadcast();
+  final _repeatedController = StreamController<Message>.broadcast();
   final _nearbyChangedController = StreamController<Set<String>>.broadcast();
   // Emits {senderPubkey} when a typing indicator arrives addressed to us.
   final _typingController = StreamController<Map<String, dynamic>>.broadcast();
@@ -77,7 +77,9 @@ class BitChatService {
 
   Stream<Message> get messageStream => _messageController.stream;
   Stream<Message> get relayToNostrStream => _relayToNostrController.stream;
-  Stream<Map<String, String>> get deliveryReceiptStream => _deliveryReceiptController.stream;
+
+  /// Messages for me that arrived before and were sent again.
+  Stream<Message> get repeatedStream => _repeatedController.stream;
   Stream<Set<String>> get nearbyChangedStream => _nearbyChangedController.stream;
   Stream<Map<String, dynamic>> get typingStream => _typingController.stream;
   bool get isActive => _isAdvertising || _isDiscovering || _bleActive;
@@ -179,8 +181,7 @@ class BitChatService {
         }
         return;
       }
-      if (_seenMessageIds.contains(message.id)) return;
-      _seenMessageIds.add(message.id);
+      if (_isRepeat(message)) return;
       _messageController.add(message);
     });
 
@@ -421,8 +422,7 @@ class BitChatService {
         return;
       }
 
-      if (_seenMessageIds.contains(message.id)) return;
-      _seenMessageIds.add(message.id);
+      if (_isRepeat(message)) return;
 
       if (message.receiverPubkey == _myPubkey) {
         _messageController.add(message.copyWith(
@@ -467,8 +467,7 @@ class BitChatService {
         return;
       }
 
-      if (_seenMessageIds.contains(message.id)) return;
-      _seenMessageIds.add(message.id);
+      if (_isRepeat(message)) return;
 
       if (message.receiverPubkey == _myPubkey) {
         _messageController.add(message.copyWith(status: 'delivered', transport: 'bitchat'));
@@ -477,6 +476,17 @@ class BitChatService {
         await _storeAndForward(message);
       }
     } catch (_) {}
+  }
+
+  /// True if this message was here before. One for me that comes again means
+  /// the sender hasn't heard that it arrived: see [repeatedStream].
+  bool _isRepeat(Message message) {
+    if (!_seenMessageIds.contains(message.id)) {
+      _seenMessageIds.add(message.id);
+      return false;
+    }
+    if (message.receiverPubkey == _myPubkey) _repeatedController.add(message);
+    return true;
   }
 
   // Handle an incoming delivery receipt
@@ -490,12 +500,6 @@ class BitChatService {
     // Clean up relay store — we no longer need to hold this message
     await _dbService.deleteRelayMessage(originalMessageId);
 
-    // Notify MessageService (it updates sender's status to 'delivered')
-    _deliveryReceiptController.add({
-      'messageId': originalMessageId,
-      'receiverPubkey': receipt.senderPubkey, // B sent the receipt
-    });
-
     // Relay the receipt onward through mesh
     await _relayMessage(receipt);
 
@@ -503,7 +507,9 @@ class BitChatService {
     _relayToNostrController.add(receipt);
   }
 
-  // Create and broadcast a delivery receipt for a received message
+  // Create and broadcast a delivery receipt for a received message. It only
+  // tells phones carrying the message to let go of it: anyone could send one,
+  // so "Delivered" comes from MessageService's encrypted receipt instead.
   Future<void> _sendDeliveryReceipt(Message originalMessage) async {
     if (_myPubkey == null) return;
     final receipt = Message(
@@ -728,7 +734,7 @@ class BitChatService {
     _multipeerSub?.cancel();
     _messageController.close();
     _relayToNostrController.close();
-    _deliveryReceiptController.close();
+    _repeatedController.close();
     _nearbyChangedController.close();
     _typingController.close();
     _bleService.dispose();

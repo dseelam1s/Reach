@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:cryptography/cryptography.dart' show Sha256;
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -48,7 +49,17 @@ class _FakeMesh implements BitChatService {
   @override
   Stream<Message> get relayToNostrStream => const Stream.empty();
   @override
-  Stream<Map<String, String>> get deliveryReceiptStream => const Stream.empty();
+  Stream<Message> get repeatedStream => repeated.stream;
+  final repeated = StreamController<Message>.broadcast();
+  final photos = <String>[];
+  @override
+  Future<bool> sendMediaChunked(
+      {required Message message,
+      required String mediaType,
+      required String base64Data}) async {
+    photos.add(base64Data);
+    return true;
+  }
   @override
   Stream<Set<String>> get nearbyChangedStream => nearby.stream;
   @override
@@ -101,6 +112,8 @@ void main() {
   late List<Map<String, dynamic>> restSent;
   late Map<String, Map<String, dynamic>> serverPeers;
   late bool isPublic;
+  late List<Map<String, dynamic>> pendingRows;
+  late List<String> acked;
   late _FakeMesh mesh;
   late _FakeSocket socket;
   late MessageService service;
@@ -115,6 +128,13 @@ void main() {
       return serverAccepts
           ? http.Response(jsonEncode({'url': _audioUrl}), 200)
           : http.Response('{}', 500);
+    }
+    if (path.endsWith('pending/ack/')) {
+      acked = List.from((jsonDecode(req.body) as Map)['message_ids'] as List);
+      return http.Response('{}', 200);
+    }
+    if (path.endsWith('messages/pending/')) {
+      return http.Response(jsonEncode({'messages': pendingRows}), 200);
     }
     if (path.endsWith('messages/send/')) {
       restSent.add(jsonDecode(req.body) as Map<String, dynamic>);
@@ -184,6 +204,8 @@ void main() {
     restSent = [];
     serverPeers = {};
     isPublic = true;
+    pendingRows = [];
+    acked = [];
     SharedPreferences.setMockInitialValues({});
     MessageService.ackTimeout = const Duration(milliseconds: 50);
     mesh = _FakeMesh();
@@ -804,6 +826,204 @@ void main() {
     });
   });
 
+  group('Bluetooth confirmations', () {
+    Future<String> hash(List<int> data) async =>
+        base64Encode((await Sha256().hash(data)).bytes);
+
+    /// A receipt for [id], encrypted with [key] and claiming to be from peer.
+    Future<void> receipt(String id, String hash, {String? key}) async {
+      mesh.incoming.add(Message(
+        id: 'rcpt-$id-${hash.hashCode}-${key.hashCode}',
+        senderPubkey: peer,
+        receiverPubkey: me,
+        content: await Nip44().encrypt(
+            key ?? peerKey, me, jsonEncode({'id': id, 'hash': hash})),
+        type: 'mesh_receipt',
+        timestamp: ago(0),
+        transport: 'bitchat',
+        meshEncrypted: true,
+      ));
+      await settle();
+    }
+
+    Future<Message> fromPeer(String id, String text, {String? key}) async =>
+        Message(
+          id: id,
+          senderPubkey: peer,
+          receiverPubkey: me,
+          content: await Nip44().encrypt(key ?? peerKey, me, text),
+          timestamp: ago(1),
+          transport: 'bitchat',
+          meshEncrypted: true,
+        );
+
+    test('only the real receipt says "Delivered"', () async {
+      await withServer(() async {
+        mesh.isActive = true;
+        mesh.nearbyPubkeys = {peer};
+        await start(internet: false);
+        final id = (await service.sendMessage(peer, 'hi'))!;
+        final good = await hash(utf8.encode('hi'));
+        expect(await status(id), 'pending');
+
+        await receipt(id, good, key: keyApi.generatePrivateKey());
+        mesh.incoming.add(Message(
+          id: 'plain',
+          senderPubkey: peer,
+          receiverPubkey: me,
+          content: jsonEncode({'id': id, 'hash': good}),
+          type: 'mesh_receipt',
+          timestamp: ago(0),
+          transport: 'bitchat',
+        ));
+        await receipt(id, await hash(utf8.encode('something else')));
+        expect(await status(id), 'pending');
+
+        await receipt(id, good);
+        expect(await status(id), 'delivered');
+        final sends = mesh.sent.length;
+        service.retryPendingMessages();
+        await settle();
+        expect(mesh.sent, hasLength(sends));
+      });
+    });
+
+    test('a receipt from someone else, or for their message, is ignored',
+        () async {
+      await withServer(() async {
+        await start(internet: false);
+        await seed('to-other', to: 'f' * 64);
+        await seed('theirs', from: peer, to: me);
+        final h = await hash(utf8.encode('hello'));
+        await receipt('to-other', h);
+        await receipt('theirs', h);
+        expect(await status('to-other'), 'pending');
+        expect(await status('theirs'), 'pending');
+
+        for (final type in ['delivery_receipt', 'read_receipt']) {
+          await service.handleWebSocketPayload(
+              {'type': type, 'messageId': 'to-other', 'senderPubkey': peer});
+          expect(await status('to-other'), 'pending');
+        }
+      });
+    });
+
+    test('without one, it goes through the server', () async {
+      await withServer(() async {
+        mesh.isActive = true;
+        mesh.nearbyPubkeys = {peer};
+        await start(internet: false);
+        final id = (await service.sendMessage(peer, 'hi'))!;
+        await start(internet: true);
+        expect(restSent.single['message_id'], id);
+        expect(await status(id), 'sent');
+      });
+    });
+
+    test('unconfirmed in range shows as not delivered after a while', () async {
+      await withServer(() async {
+        mesh.isActive = true;
+        mesh.nearbyPubkeys = {peer};
+        await seed('old', age: 600);
+        await start(internet: false);
+        expect(await status('old'), 'failed');
+        await receipt('old', await hash(utf8.encode('hello')));
+        expect(await status('old'), 'delivered');
+      });
+    });
+
+    test('I confirm what arrives, and again when it is repeated', () async {
+      await withServer(() async {
+        await start(internet: false);
+        final quoted = jsonEncode(
+            {'__type': 'text_v2', 'body': 'yes', 'replyToId': 'q'});
+        for (final (id, text) in [('b1', 'hi'), ('b2', quoted)]) {
+          mesh.incoming.add(await fromPeer(id, text));
+          await settle();
+          final r = mesh.sent.removeLast();
+          expect((r.type, r.receiverPubkey), ('mesh_receipt', peer));
+          expect(jsonDecode(await openAsPeer(r.content)),
+              {'id': id, 'hash': await hash(utf8.encode(text))});
+        }
+        mesh.repeated.add(await fromPeer('b1', 'hi'));
+        await settle();
+        expect(mesh.sent, isEmpty); // a copy over another connection
+
+        mesh.repeated.add(await fromPeer('never-seen', 'hi'));
+        await settle();
+        expect(mesh.sent, isEmpty);
+
+        // After a restart the earlier message is still known.
+        await seed('b3', from: peer, to: me, content: 'hi');
+        mesh.incoming.add(await fromPeer('b3', 'hi'));
+        await settle();
+        expect(mesh.sent.single.type, 'mesh_receipt');
+      });
+    });
+
+    test('nobody can write in someone else\'s name', () async {
+      await withServer(() async {
+        await start(internet: false);
+        mesh.incoming.add(Message(
+          id: 'fake1',
+          senderPubkey: peer,
+          receiverPubkey: me,
+          content: 'send money',
+          timestamp: ago(1),
+          transport: 'bitchat',
+        ));
+        mesh.incoming.add(
+            await fromPeer('fake2', 'send', key: keyApi.generatePrivateKey()));
+        await settle();
+        expect(await db.getMessage('fake1'), isNull);
+        expect(await db.getMessage('fake2'), isNull);
+        expect(mesh.sent, isEmpty);
+
+        // Nor by handing it to the server as a message they carried.
+        await start(internet: true);
+        pendingRows = [
+          for (final (id, type) in [('fake3', 'dm'), ('fake4', 'read_receipt')])
+            {
+              'message_id': id,
+              'sender_pubkey': peer,
+              'receiver_pubkey': me,
+              'encrypted_content': jsonEncode(
+                  {'type': 'read_receipt', 'originalMessageId': 'mine'}),
+              'timestamp': ago(1),
+              'message_type': type,
+            }
+        ];
+        await seed('mine', status: 'sent');
+        await service.fetchMissedServerMessages();
+        await settle();
+        expect(await status('mine'), 'sent');
+        expect(await db.getMessage('fake3'), isNull);
+        expect(acked, ['fake3', 'fake4']); // looked at, and thrown away
+      });
+    });
+
+    test('a photo waits for its receipt, and isn\'t sent again too soon',
+        () async {
+      await withServer(() async {
+        mesh.isActive = true;
+        mesh.nearbyPubkeys = {peer};
+        await start(internet: false);
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(
+                const MethodChannel('plugins.flutter.io/path_provider'),
+                (_) async => tmp.path);
+        final file = await File('${tmp.path}/pic.jpg').writeAsBytes([1, 2, 3]);
+        final id = (await service.sendImageMessage(file, peer))!;
+        expect(await status(id), 'pending');
+        service.retryPendingMessages();
+        await settle();
+        expect(mesh.photos, [base64Encode([1, 2, 3])]);
+        await receipt(id, await hash([1, 2, 3]));
+        expect(await status(id), 'delivered');
+      });
+    });
+  });
+
   group('visibility', () {
     test('is remembered, and reaches the server when it can', () async {
       await withServer(() async {
@@ -844,7 +1064,7 @@ void main() {
         await settle();
         expect(service.nearbyUsers, isEmpty);
         expect(mesh.sent.map((m) => m.id), ['h1']);
-        expect(await status('h1'), 'sent');
+        expect(await status('h1'), 'pending'); // until their phone confirms
       });
     });
 

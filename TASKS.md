@@ -48,11 +48,13 @@ if a decision is needed.
 - [x] Group messages: waiting / sent / failed, confirmed by the server, kept
   across restarts
 - [x] Group message notifications, and muting a group
+- [x] Bluetooth messages: "Delivered" from an encrypted receipt, resent and
+  sent through the server without one; faked senders are rejected
 
 ## Next, in order
 
-- [ ] Bluetooth messages: show "Delivered" from a receipt that can't be
-  faked, and resend through the server if none comes
+- [ ] Photos sent over Bluetooth are not encrypted, and the sender's name on
+  them can be faked: encrypt them like texts
 - [ ] Call relay (TURN) username and password are in the app's source: get
   new ones and hand them out from the server instead
 - [ ] iPhone: unsent and Bluetooth photos are saved with their full path,

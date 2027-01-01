@@ -145,6 +145,14 @@ class SafetyTests(TransactionTestCase):
         self.assertEqual(Message.objects.count(), 2)
         self.assertEqual(PendingMessage.objects.count(), 1)
 
+    def test_bluetooth_receipts_are_carried_silently(self):
+        self.as_alice.post(API + 'relay/', {
+            'message_id': 'c1', 'sender_pubkey': ALICE, 'receiver_pubkey': BOB,
+            'encrypted_content': 'x', 'timestamp': 1,
+            'message_type': 'mesh_receipt'}, format='json')
+        self.assertEqual(PendingMessage.objects.count(), 1)
+        self.assertEqual(self.pushes, [])
+
     def test_mute_expires(self):
         self.set_peer(muted_until=int(time.time()) - 1)
         self.send_rest()

@@ -2,7 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:flutter/foundation.dart' show visibleForTesting;
+import 'package:cryptography/cryptography.dart' show Sha256;
+import 'package:flutter/foundation.dart' show debugPrint, visibleForTesting;
 import 'package:path_provider/path_provider.dart';
 
 import 'package:connectivity_plus/connectivity_plus.dart';
@@ -46,7 +47,7 @@ class MessageService {
   StreamSubscription? _nearbySub;
   StreamSubscription? _connectivitySub;
   StreamSubscription? _meshRelayServerSub;
-  StreamSubscription? _deliveryReceiptSub;
+  StreamSubscription? _repeatedSub;
   Timer? _retryTimer;
   // Messages being sent right now — stops the retry timer from uploading or
   // sending the same message a second time while the first attempt is running.
@@ -333,8 +334,6 @@ class MessageService {
     // ── Read receipt ──────────────────────────────────────────────────────────
     if (type == 'read_receipt') {
       final messageId    = payload['messageId'] as String?;
-      // senderPubkey may be absent if the server didn't add it to the relayed
-      // payload — default to empty string so the DB update still fires.
       final senderPubkey = payload['senderPubkey'] as String? ?? '';
       if (messageId != null) {
         await _onReadReceipt(messageId, senderPubkey);
@@ -361,7 +360,7 @@ class MessageService {
     _nearbySub?.cancel();
     _connectivitySub?.cancel();
     _meshRelayServerSub?.cancel();
-    _deliveryReceiptSub?.cancel();
+    _repeatedSub?.cancel();
     _retryTimer?.cancel();
 
     await peerSettings.load(); // before anything can arrive
@@ -370,12 +369,14 @@ class MessageService {
     visibility.addListener(_applyVisibility);
     _applyVisibility();
 
-    _bitchatSub = _bitchatService.messageStream.listen(_onMessageReceived);
+    _bitchatSub = _bitchatService.messageStream.listen((message) async {
+      await _onMessageReceived(message);
+      await _confirmMeshMessage(message);
+    });
+    _repeatedSub =
+        _bitchatService.repeatedStream.listen(_confirmMeshMessage);
     _nearbySub = _bitchatService.nearbyChangedStream.listen(_onNearbyChanged);
     _meshRelayServerSub = _bitchatService.relayToNostrStream.listen(_onMeshRelayToServer);
-    // BLE delivery receipts are unreliable — only WebSocket receipts update tick
-    // status. Drain the stream to prevent backpressure but discard the events.
-    _deliveryReceiptSub = _bitchatService.deliveryReceiptStream.listen((_) {});
 
     _connectivitySub = _connectivity.onConnectivityChanged.listen(_onConnectivityChanged);
     await _checkConnectivity();
@@ -459,6 +460,12 @@ class MessageService {
           final id = raw['message_id'] as String;
           if ((raw['message_type'] as String?) == 'group_dm') {
             if (await _routePendingGroupRow(raw)) processedIds.add(id);
+            continue;
+          }
+          // Anyone can hand the server a message "from" someone else. Only
+          // what the sender encrypted is trusted, and this type isn't.
+          if (raw['message_type'] == 'read_receipt') {
+            processedIds.add(id);
             continue;
           }
           final msg = Message(
@@ -676,6 +683,11 @@ class MessageService {
     int timestamp,
     Message optimistic,
   ) async {
+    // Sending takes a minute or more: give the confirmation time to come.
+    final last = _handedOver[messageId];
+    if (last != null && DateTime.now().difference(last).inMinutes < 2) {
+      return null;
+    }
     try {
       final bytes = await imageFile.readAsBytes();
 
@@ -711,13 +723,14 @@ class MessageService {
         base64Data: b64,
       );
 
-      final status = sent ? 'sent' : 'failed';
-      await _dbService.updateMessageStatus(messageId, status);
-      _messageController.add(optimistic.copyWith(content: 'local:$stablePath', status: status));
-      return sent ? messageId : null;
+      if (!sent) {
+        await _setStatus(optimistic, 'failed');
+        return null;
+      }
+      _handedOver[messageId] = DateTime.now();
+      return messageId; // waits for the other phone to confirm it
     } catch (_) {
-      await _dbService.updateMessageStatus(messageId, 'failed');
-      _messageController.add(optimistic.copyWith(status: 'failed'));
+      await _setStatus(optimistic, 'failed');
       return null;
     }
   }
@@ -760,11 +773,16 @@ class MessageService {
     }
   }
 
-  /// At the same time, so a slow server doesn't hold up Bluetooth.
+  /// At the same time, so a slow server doesn't hold up Bluetooth. True if the
+  /// server has it. Over Bluetooth a message counts only once the other phone
+  /// confirms it (see [_onMeshReceipt]); until then it stays queued, so it is
+  /// sent again and also goes through the server when there is internet.
   Future<bool> _sendBothWays(Message wire) async {
     final results = await Future.wait([
       if (_shouldUseOnline()) _trySendServer(wire),
-      if (_shouldUseOffline()) _trySendBitChat(wire),
+      // Read receipts only count when they come through the server.
+      if (_shouldUseOffline() && wire.type != 'read_receipt')
+        _trySendBitChat(wire),
     ]);
     return results.contains(true);
   }
@@ -1051,9 +1069,8 @@ class MessageService {
   // When a message was last given to other phones to carry.
   final _handedOver = <String, DateTime>{};
 
-  /// True only if the recipient is in direct range. Otherwise phones around us
-  /// may carry the message, but nothing says it will arrive: it stays queued
-  /// and still goes out through the server later.
+  /// If the recipient isn't in direct range, phones around us may carry it.
+  /// Always false: sending says nothing about arriving.
   Future<bool> _trySendBitChat(Message message) async {
     if (!_bitchatService.isActive) return false;
     // Keep as pending if we have no connections at all.
@@ -1072,10 +1089,8 @@ class MessageService {
       final encrypted = await _encryptForMesh(message);
       if (encrypted == null) return false; // encryption failed — don't send plaintext
       await _bitchatService.sendMessage(encrypted);
-      return inRange;
-    } catch (_) {
-      return false;
-    }
+    } catch (_) {}
+    return false;
   }
 
   // Encrypt message content for mesh transport using NIP-44 (XChaCha20-Poly1305)
@@ -1160,6 +1175,21 @@ class MessageService {
     // ── Step 3: Decrypt before ALL other type-specific handling ───────────────
     // Read receipts, group invites, and call signals all need plaintext content.
     final decrypted = message.meshEncrypted ? await _decryptFromMesh(message) : message;
+
+    // Being able to decrypt it is what proves who sent it. Without that, anyone
+    // nearby could write in someone else's name. Exceptions: read receipts from
+    // the server, which checks the sender, and Bluetooth photos.
+    final viaMesh = message.transport == 'bitchat';
+    if (decrypted.meshEncrypted
+        ? viaMesh || message.type != 'read_receipt'
+        : viaMesh && !message.meshEncrypted && message.type != 'image') {
+      return;
+    }
+
+    if (decrypted.type == 'mesh_receipt') {
+      if (message.meshEncrypted) await _onMeshReceipt(decrypted);
+      return;
+    }
 
     // ── Step 4: BLE image — decode base64, save to disk, store local path ───────
     // Must happen before the JSON parse because base64img: content is not JSON.
@@ -1412,9 +1442,87 @@ class MessageService {
     }
   }
 
+  /// Whether [id] is a message I sent to [pubkey].
+  Future<bool> _isMineTo(String id, String? pubkey) async {
+    final message = await _dbService.getMessage(id);
+    return message != null &&
+        message.senderPubkey == _keyManager.publicKey &&
+        message.receiverPubkey == pubkey;
+  }
+
+  // When a Bluetooth message was last confirmed. It can arrive several times at
+  // once, over different connections.
+  final _confirmedAt = <String, DateTime>{};
+
+  /// Tells the sender that a Bluetooth message arrived. Encrypted for them, so
+  /// nobody else can write one, and about what was saved here: if someone sent
+  /// something else under the same id, it won't match what the sender wrote.
+  Future<void> _confirmMeshMessage(Message message) async {
+    final me = _keyManager.publicKey;
+    final peer = message.senderPubkey;
+    if (me == null || message.receiverPubkey != me || peer == me) return;
+    if (peerSettings.isBlocked(peer)) return;
+    try {
+      final saved = await _dbService.getMessage(message.id);
+      if (saved == null || saved.senderPubkey != peer) return;
+      final now = DateTime.now();
+      final last = _confirmedAt[message.id];
+      if (last != null && now.difference(last).inSeconds < 5) return;
+      if (_confirmedAt.length > 500) _confirmedAt.clear();
+      _confirmedAt[message.id] = now;
+
+      final hash = await _fingerprint(saved);
+      if (hash == null) return;
+      final receipt = await _encryptForMesh(Message(
+        id: _keyManager.generateMessageId(),
+        senderPubkey: me,
+        receiverPubkey: peer,
+        content: jsonEncode({'id': message.id, 'hash': hash}),
+        type: 'mesh_receipt',
+        timestamp: now.millisecondsSinceEpoch ~/ 1000,
+        ttl: _ttl,
+        status: 'sent',
+        transport: 'bitchat',
+      ));
+      if (receipt != null) await _bitchatService.sendMessage(receipt);
+    } catch (e) {
+      debugPrint('[MESH] could not confirm a message: $e');
+    }
+  }
+
+  Future<void> _onMeshReceipt(Message receipt) async {
+    try {
+      final data = jsonDecode(receipt.content) as Map<String, dynamic>;
+      final id = data['id'] as String;
+      if (!await _isMineTo(id, receipt.senderPubkey)) return;
+      final mine = await _dbService.getMessage(id);
+      if (mine == null || await _fingerprint(mine) != data['hash']) return;
+      await _onDeliveryReceipt(
+          {'messageId': id, 'receiverPubkey': receipt.senderPubkey});
+    } catch (_) {
+      // malformed
+    }
+  }
+
+  /// The same on both phones for the same message.
+  Future<String?> _fingerprint(Message message) async {
+    final List<int> data;
+    if (_isLocalMedia(message)) {
+      final file = File(message.content.substring('local:'.length));
+      if (!await file.exists()) return null;
+      data = await file.readAsBytes();
+    } else {
+      data = utf8.encode(_toWire(message).content);
+    }
+    return base64Encode((await Sha256().hash(data)).bytes);
+  }
+
   Future<void> _onDeliveryReceipt(Map<String, String> receipt) async {
     final messageId = receipt['messageId'];
-    if (messageId == null) return;
+    if (messageId == null ||
+        !await _isMineTo(messageId, receipt['receiverPubkey'])) {
+      return;
+    }
 
     // Use updateMessageStatusIfHigher — a late delivery receipt must not
     // downgrade a message that's already at 'read'.
@@ -1435,6 +1543,7 @@ class MessageService {
   }
 
   Future<void> _onReadReceipt(String messageId, String readerPubkey) async {
+    if (!await _isMineTo(messageId, readerPubkey)) return;
     await _dbService.updateMessageStatus(messageId, 'read');
 
     // Notify UI so it shows 'read' status (eye icon)
@@ -1589,6 +1698,9 @@ class MessageService {
       status = (await _dbService.getMessage(message.id))?.status ?? status;
     } else {
       if (message.status == status) return;
+      // It may have been confirmed while we were busy giving up on it.
+      final now = (await _dbService.getMessage(message.id))?.status;
+      if (now != 'pending' && now != 'failed') return;
       await _dbService.updateMessageStatus(message.id, status);
     }
     _messageController.add(Message(
@@ -1762,8 +1874,6 @@ class MessageService {
 
     if (!sent && _shouldUseOnline()) {
       if (await _trySendServer(receipt)) sent = true;
-    } else if (!sent && _shouldUseOffline()) {
-      if (await _trySendBitChat(receipt)) sent = true;
     }
     if (sent) {
       await _dbService.updateMessageStatus(receipt.id, 'sent');
@@ -1786,7 +1896,7 @@ class MessageService {
     _nearbySub?.cancel();
     _connectivitySub?.cancel();
     _meshRelayServerSub?.cancel();
-    _deliveryReceiptSub?.cancel();
+    _repeatedSub?.cancel();
     _retryTimer?.cancel();
     _bitchatService.dispose();
     _messageController.close();

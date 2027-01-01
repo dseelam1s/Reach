@@ -11,7 +11,7 @@ def is_blocked(receiver, sender) -> bool:
 
 
 # Sent like messages, but nothing a person should be notified about.
-_SILENT_TYPES = {'delete', 'read_receipt'}
+_SILENT_TYPES = {'delete', 'read_receipt', 'mesh_receipt'}
 
 
 def wants_push(receiver, sender, message_type) -> bool:

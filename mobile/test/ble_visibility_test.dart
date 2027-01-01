@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:bitchat_messenger/features/chat/models/message.dart';
 import 'package:bitchat_messenger/features/mesh/services/ble_service.dart';
 
 void main() {
@@ -50,6 +51,37 @@ void main() {
     await ble.setDiscoverable(true);
     expect(broadcast.last['username'], 'Ravi');
     expect(broadcast.last.containsKey('hidden'), isFalse);
+    await ble.stop();
+  });
+
+  test('a repeated message goes up again only if it is for me', () async {
+    final ble = BleService();
+    await ble.start('me');
+    await settle();
+    final got = <String>[];
+    final sub = ble.messageStream.listen((m) => got.add(m.id));
+    Future<void> arrive(String id, String to) async {
+      phone.success({
+        'type': 'message',
+        'address': 'AA',
+        'data': utf8.encode(jsonEncode(Message(
+                id: id,
+                senderPubkey: peer,
+                receiverPubkey: to,
+                content: 'x',
+                timestamp: 1)
+            .toMap())),
+      });
+      await settle();
+    }
+
+    for (var i = 0; i < 2; i++) {
+      await arrive('mine', 'me');
+      await arrive('other', 'someone');
+    }
+    expect(got, ['mine', 'mine']);
+    expect(broadcast.where((m) => m['id'] == 'other'), hasLength(1));
+    await sub.cancel();
     await ble.stop();
   });
 

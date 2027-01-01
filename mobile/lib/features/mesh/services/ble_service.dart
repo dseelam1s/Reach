@@ -36,8 +36,9 @@ class BleService {
   final Map<String, Map<int, String>> _chunkBuffer = {};
   // Chunk metadata: originalMessageId → {total, mediaType, senderPubkey, receiverPubkey, timestamp, senderName}
   final Map<String, Map<String, dynamic>> _chunkMeta = {};
-  // Track when the first chunk of each transfer arrived (for timeout cleanup)
-  final Map<String, DateTime> _chunkStartTimes = {};
+  // When the latest chunk of each transfer arrived (for timeout cleanup).
+  // Not the first: a large photo takes longer than the timeout.
+  final Map<String, DateTime> _lastChunkTimes = {};
   Timer? _chunkCleanupTimer;
 
   StreamSubscription? _eventSub;
@@ -342,7 +343,14 @@ class BleService {
       // Drop malformed messages with missing required fields
       if (message.senderPubkey.isEmpty || message.receiverPubkey.isEmpty) return;
 
-      if (_seenMessageIds.contains(message.id)) return;
+      if (_seenMessageIds.contains(message.id)) {
+        // Sent again, so our receipt got lost: BitChatService asks for another.
+        if (message.receiverPubkey == _myPubkey &&
+            message.type != 'delivery_receipt') {
+          _messageController.add(message.copyWith(transport: 'bitchat'));
+        }
+        return;
+      }
       _seenMessageIds.add(message.id);
 
       // Channel messages — always deliver up and relay
@@ -433,17 +441,17 @@ class BleService {
     _myProfilePictureUrl = url?.isNotEmpty == true ? url : null;
   }
 
-  /// Cleans up chunk buffers for transfers that never completed within 60 seconds.
+  /// Cleans up chunk buffers for transfers that stopped for more than 60 seconds.
   void _cleanupStaleChunks() {
     final now = DateTime.now();
-    final staleIds = _chunkStartTimes.entries
+    final staleIds = _lastChunkTimes.entries
         .where((e) => now.difference(e.value).inSeconds > 60)
         .map((e) => e.key)
         .toList();
     for (final cid in staleIds) {
       _chunkBuffer.remove(cid);
       _chunkMeta.remove(cid);
-      _chunkStartTimes.remove(cid);
+      _lastChunkTimes.remove(cid);
     }
   }
 
@@ -456,8 +464,7 @@ class BleService {
     if (cid == null || total == null || idx == null || chunkData == null) return;
     if (total <= 0 || idx < 0 || idx >= total) return;
 
-    // Record start time for timeout cleanup (only on first chunk)
-    _chunkStartTimes.putIfAbsent(cid, () => DateTime.now());
+    _lastChunkTimes[cid] = DateTime.now();
 
     // Store metadata from first chunk received
     _chunkMeta.putIfAbsent(cid, () => {
@@ -485,7 +492,7 @@ class BleService {
     final fullBase64 = parts.join();
 
     // Clean up start time tracking
-    _chunkStartTimes.remove(cid);
+    _lastChunkTimes.remove(cid);
     final meta = _chunkMeta[cid]!;
     _chunkBuffer.remove(cid);
     _chunkMeta.remove(cid);
@@ -516,7 +523,11 @@ class BleService {
       if (mediaType == 'voice_note') 'voiceData': fullBase64,
     };
 
-    if (_seenMessageIds.contains(cid)) return;
+    // A photo sent again goes up too, see _handleIncomingData.
+    if (_seenMessageIds.contains(cid) &&
+        meta['receiverPubkey'] != _myPubkey) {
+      return;
+    }
     _seenMessageIds.add(cid);
     _messageController.add(Message.fromMap(syntheticMap));
   }
@@ -652,7 +663,7 @@ class BleService {
     _deviceProfilePictures.clear();
     _chunkBuffer.clear();
     _chunkMeta.clear();
-    _chunkStartTimes.clear();
+    _lastChunkTimes.clear();
     _nearbyChangedController.add(nearbyPubkeys);
   }
 
