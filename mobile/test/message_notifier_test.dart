@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart'
@@ -67,5 +68,15 @@ void main() {
     expect(shown['platformSpecifics']['tag'], 'chat_$peer');
     expect(calls.last.arguments['id'], 0);
     expect(calls.last.arguments['tag'], 'chat_$peer');
+  });
+
+  test('on iPhone the id matches the one the server gives its push', () async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    IOSFlutterLocalNotificationsPlugin.registerWith();
+    await notifier.chatRead('a' * 64);
+    debugDefaultTargetPlatformOverride = null;
+    // test_push.py checks the same number.
+    expect(calls.single.method, 'cancel');
+    expect(calls.single.arguments, 178956970);
   });
 }

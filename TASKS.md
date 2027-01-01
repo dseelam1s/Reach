@@ -43,17 +43,17 @@ if a decision is needed.
 - [x] Mesh message notifications while the app is in the background
 - [x] Honest Sent / Online / visibility states
 - [x] App uses the new Render server (REST + wss signaling)
+- [x] iOS push + call code prep; brother's steps are in
+  `mobile/ios/PUSH_SETUP.md`
 
 ## Next, in order
 
-- [ ] iOS push + call code prep (APNs entitlements/config placeholders,
-  CallKit/PushKit wiring ready for brother's Apple account; no secrets).
-  Found: on iPhone a message that arrives by both Bluetooth and push is
-  announced twice (Android merges them)
 - [ ] Group messages look sent at once: show waiting/failed, have the
   server confirm them, and keep unsent ones across an app restart
 - [ ] Bluetooth messages: show "Delivered" from a receipt that can't be
   faked, and resend through the server if none comes
+- [ ] Call relay (TURN) username and password are in the app's source: get
+  new ones and hand them out from the server instead
 - [ ] Android's permanent mesh notification still says "BitChat"; rename
   it to Reach
 - [ ] Real-phone test fixes: whatever the two-iPhone mesh test finds

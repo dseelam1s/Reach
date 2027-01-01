@@ -57,11 +57,11 @@
 			<string>_bitchat-mesh._udp</string>
 		</array>
 		<key>NSMicrophoneUsageDescription</key>
-		<string>Reach needs microphone access to record voice notes</string>
+		<string>Reach needs the microphone for calls and voice notes</string>
 		<key>NSCameraUsageDescription</key>
-		<string>Reach needs camera access to take a profile picture</string>
+		<string>Reach needs the camera for video calls and to take a profile picture</string>
 		<key>NSPhotoLibraryUsageDescription</key>
-		<string>Reach needs photo library access to choose a profile picture</string>
+		<string>Reach needs your photos so you can send one or choose a profile picture</string>
 		<key>NSPhotoLibraryAddUsageDescription</key>
 		<string>Reach needs permission to save photos</string>
 		<key>UIBackgroundModes</key>
@@ -69,6 +69,7 @@
 			<string>bluetooth-central</string>
 			<string>bluetooth-peripheral</string>
 			<string>audio</string>
+			<string>voip</string>
 			<string>fetch</string>
 			<string>remote-notification</string>
 		</array>

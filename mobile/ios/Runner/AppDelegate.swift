@@ -1,9 +1,11 @@
 import Flutter
+import PushKit
 import UIKit
 import UserNotifications
 
 @main
 @objc class AppDelegate: FlutterAppDelegate {
+    var voipRegistry: PKPushRegistry? // see CallPush.swift
     private var gattService: BleGattService?
     private var multipeerService: MultipeerService?
     var eventSink: FlutterEventSink?
@@ -16,6 +18,7 @@ import UserNotifications
         // Lets the app hear about taps on its own notifications.
         UNUserNotificationCenter.current().delegate = self
         GeneratedPluginRegistrant.register(with: self)
+        registerForCallPushes()
 
         guard let controller = window?.rootViewController as? FlutterViewController else {
             return super.application(application, didFinishLaunchingWithOptions: launchOptions)

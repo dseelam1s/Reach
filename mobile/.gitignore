@@ -47,5 +47,6 @@ app.*.map.json
 # Firebase — contain project credentials, never commit
 google-services.json
 GoogleService-Info.plist
+*.p8
 lib/firebase_options.dart
 firebase.json

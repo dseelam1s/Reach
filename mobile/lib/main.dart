@@ -2,8 +2,6 @@ import 'dart:async';
 import 'dart:io' show Platform;
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
-import 'package:flutter_callkit_incoming/entities/entities.dart';
-import 'package:flutter_callkit_incoming/flutter_callkit_incoming.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:uuid/uuid.dart';
 import 'package:bitchat_messenger/firebase_options.dart';
@@ -24,6 +22,7 @@ import 'package:bitchat_messenger/features/chat/services/message_service.dart';
 import 'package:bitchat_messenger/core/server_service.dart';
 import 'package:bitchat_messenger/core/signaling_service.dart';
 import 'package:bitchat_messenger/features/calls/services/call_service.dart';
+import 'package:bitchat_messenger/features/calls/services/native_calls.dart';
 import 'package:bitchat_messenger/features/contacts/services/contact_resolver_service.dart';
 import 'package:bitchat_messenger/features/contacts/services/contacts_backup_service.dart';
 import 'package:bitchat_messenger/features/chat/services/message_backup_service.dart';
@@ -48,32 +47,6 @@ SignalingService? _globalSignalingService;
 
 /// Chat to open once the services are ready (app launched from a notification).
 String? _pendingChat;
-
-/// Show the native ringing UI for an incoming call push.
-/// Used by both the background handler and the foreground listener — a
-/// data-only push renders nothing by itself in the foreground.
-Future<void> _showCallkitRinging(String? callerName) async {
-  await FlutterCallkitIncoming.showCallkitIncoming(CallKitParams(
-    id: const Uuid().v4(),
-    nameCaller:
-        (callerName == null || callerName.trim().isEmpty) ? 'Someone' : callerName.trim(),
-    appName: 'Reach',
-    handle: 'Reach call',
-    type: 0,
-    duration: 45000, // matches server-side PendingCallOffer expiry window
-    android: const AndroidParams(
-      isCustomNotification: false,
-      isShowLogo: false,
-      isShowFullLockedScreen: true,
-      ringtonePath: 'system_ringtone_default',
-      backgroundColor: '#2544FF',
-      actionColor: '#34C759',
-      textAccept: 'Answer',
-      textDecline: 'Decline',
-      incomingCallNotificationChannelName: 'Incoming Calls',
-    ),
-  ));
-}
 
 /// Navigate to a chat screen from a notification tap.
 /// Looks up the contact in the DB and opens ChatScreen.
@@ -121,7 +94,7 @@ Future<void> _firebaseBackgroundHandler(RemoteMessage message) async {
   // Call pushes are data-only (see backend send_push data_only) so we can show
   // a full-screen ringing UI with Answer/Decline — like any real calling app.
   if (message.data['type'] == 'call') {
-    await _showCallkitRinging(message.data['senderName'] as String?);
+    await ringForPush(message.data);
   }
 }
 
@@ -189,13 +162,20 @@ void main() async {
       final notifType = message.data['type'] as String?;
       if (notifType != 'call') return; // messages arrive via WS; skip duplicate pop-up
 
+      // An iPhone rings by itself (in the app, or through a call push); this
+      // is only the fallback banner. Make sure the offer gets here.
+      if (Platform.isIOS) {
+        _globalSignalingService?.connect();
+        return;
+      }
+
       // Call pushes are data-only. Reaching this listener in the foreground
       // means the WS missed the offer (e.g. silently disconnected while BLE
       // kept messaging alive) — ring the native UI and revive the WS so the
       // server replays the stored offer.
       if (message.notification == null) {
         if (_globalCallService?.hasActiveCall != true) {
-          _showCallkitRinging(message.data['senderName'] as String?);
+          ringForPush(message.data);
         }
         _globalSignalingService?.connect();
         return;
@@ -299,7 +279,7 @@ class _AppInitializerState extends State<AppInitializer>
   BitChatService? _bitchatService;
   ContactResolverService? _contactResolver;
   SignalingService? _signalingService;
-  StreamSubscription? _callkitSub;
+  NativeCalls? _nativeCalls;
   KeyManager? _pendingKeyManager;
   late AnimationController _pulseController;
 
@@ -325,7 +305,7 @@ class _AppInitializerState extends State<AppInitializer>
   }
 
   void _disposeServices() {
-    _callkitSub?.cancel();
+    _nativeCalls?.dispose();
     _signalingService?.dispose();
     _contactResolver?.dispose();
     _callService?.dispose();
@@ -579,44 +559,10 @@ class _AppInitializerState extends State<AppInitializer>
       // Persist call logs to DB
       callService.onCallLogged = (log) => dbService.insertCallLog(log);
 
-      // ── CallKit (full-screen incoming call UI when app was killed) ───────
-      // Answer/Decline on the native ringing screen; the WebRTC offer itself
-      // arrives via WS replay once the app connects, so Answer just arms
-      // auto-accept for the offer that's about to land.
-      _callkitSub = FlutterCallkitIncoming.onEvent.listen((event) {
-        switch (event) {
-          case CallEventActionCallAccept():
-            final cur = callService.currentCall;
-            if (cur != null &&
-                cur.state == CallState.ringing &&
-                cur.direction == CallDirection.incoming) {
-              // Offer already arrived while the ringing screen was up.
-              callService.acceptCall();
-            } else {
-              // Offer hasn't arrived yet (app cold-starting) — arm auto-accept
-              // for when the WS replays it.
-              callService.autoAnswerNextOffer = true;
-            }
-          case CallEventActionCallDecline():
-          case CallEventActionCallTimeout():
-            callService.autoAnswerNextOffer = false;
-          default:
-            break;
-        }
-      });
-      // Cold start from an accepted CallKit call (event may have fired
-      // before this listener attached) — best effort check.
-      try {
-        final active = await FlutterCallkitIncoming.activeCalls();
-        if (active.any((c) => c.isAccepted)) {
-          callService.autoAnswerNextOffer = true;
-        }
-      } catch (_) {}
-      // Dismiss the ringing UI when the call session ends for any reason
-      // (caller hung up, timeout, answered elsewhere).
-      callService.callStateStream.listen((session) {
-        if (session == null) FlutterCallkitIncoming.endAllCalls();
-      });
+      // The phone's own ringing screen (full-screen, also when Reach is closed)
+      final nativeCalls = NativeCalls(callService);
+      _nativeCalls = nativeCalls;
+      await nativeCalls.start();
 
       // Contact resolver — auto-resolves pending contacts via server or BLE
       final contactResolver = ContactResolverService(dbService: dbService);
@@ -644,6 +590,7 @@ class _AppInitializerState extends State<AppInitializer>
         ).then((_) async {
           await messageService.peerSettings.sync();
           messageService.visibility.sync();
+          nativeCalls.uploadToken();
           await messageService.fetchMissedServerMessages();
           messageService.retryPendingMessages();
         });
@@ -667,6 +614,7 @@ class _AppInitializerState extends State<AppInitializer>
           // Blocks first, so a new phone filters what it's about to fetch.
           await messageService.peerSettings.sync();
           messageService.visibility.sync();
+          nativeCalls.uploadToken();
 
           // Full registration done — catch up on missed messages.
           await messageService.fetchMissedServerMessages();

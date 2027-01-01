@@ -12,3 +12,4 @@ whitenoise==6.8.2
 cloudinary==1.41.0
 dj-database-url==2.3.0
 sentry-sdk[django]==2.19.2
+httpx[http2]==0.28.1

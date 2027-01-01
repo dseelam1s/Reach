@@ -88,16 +88,16 @@ class _HomeScreenState extends State<HomeScreen> {
     ];
   }
 
-  void _showIncomingCall(CallSession session) async {
+  void _showIncomingCall(CallSession session, {bool inApp = false}) async {
     if (!mounted || _incomingCallShowing) return;
 
-    // User already answered on the CallKit ringing screen (app was killed) —
-    // skip the in-app ringing screen and go straight into the call.
-    if (widget.callService.autoAnswerNextOffer &&
-        session.state == CallState.ringing) {
-      widget.callService.autoAnswerNextOffer = false;
+    // Already answered on the phone's own ringing screen: skip the in-app
+    // one and go straight into the call.
+    if (widget.callService.shouldAutoAnswer(session)) {
+      widget.callService.autoAnswerCallId = null;
       _incomingCallShowing = true;
-      FlutterCallkitIncoming.endAllCalls();
+      // An iPhone keeps its call screen until the call is over.
+      if (!widget.callService.usesCallKit) FlutterCallkitIncoming.endAllCalls();
       try {
         await widget.callService.acceptCall();
       } catch (_) {
@@ -111,7 +111,7 @@ class _HomeScreenState extends State<HomeScreen> {
       if (widget.callService.currentCall?.state == CallState.ringing) {
         // Couldn't answer (microphone blocked): ring inside the app instead.
         _incomingCallShowing = false;
-        _showIncomingCall(session);
+        _showIncomingCall(session, inApp: true);
         return;
       }
       await Navigator.of(context).push(
@@ -122,6 +122,8 @@ class _HomeScreenState extends State<HomeScreen> {
       _incomingCallShowing = false;
       return;
     }
+
+    if (widget.callService.usesCallKit && !inApp) return; // iOS is ringing
 
     _incomingCallShowing = true;
     Navigator.of(context).push(

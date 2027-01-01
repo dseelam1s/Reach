@@ -25,6 +25,7 @@ class _IncomingCallScreenState extends State<IncomingCallScreen>
   late Animation<double> _pulseAnimation;
   StreamSubscription? _callSub;
   Timer? _autoDeclineTimer;
+  bool _opened = false;
 
   @override
   void initState() {
@@ -41,6 +42,8 @@ class _IncomingCallScreenState extends State<IncomingCallScreen>
     _callSub = widget.callService.callStateStream.listen((session) {
       if (session == null || session.state == CallState.ended) {
         if (mounted) Navigator.of(context).pop();
+      } else if (session.state == CallState.connected) {
+        _openCall(); // also when answered on the phone's own ringing screen
       }
     });
 
@@ -68,10 +71,14 @@ class _IncomingCallScreenState extends State<IncomingCallScreen>
   }
 
   Future<void> _accept() async {
+    // If it isn't answered (microphone blocked) this screen stays, so it can
+    // be tried again.
     await widget.callService.acceptCall();
-    if (!mounted) return;
-    // Not answered (microphone blocked): stay here so it can be tried again.
-    if (widget.callService.currentCall?.state == CallState.ringing) return;
+  }
+
+  void _openCall() {
+    if (!mounted || _opened) return;
+    _opened = true;
     Navigator.of(context).pushReplacement(
       MaterialPageRoute(
         builder: (_) => InCallScreen(callService: widget.callService),

@@ -1,0 +1,4 @@
+// Turns on push notifications. Needs a paid Apple developer account: with a
+// free one Xcode refuses to sign the app, so this is off by default.
+// To turn it on, copy this file to Push.xcconfig (same folder).
+CODE_SIGN_ENTITLEMENTS = Runner/Runner.entitlements

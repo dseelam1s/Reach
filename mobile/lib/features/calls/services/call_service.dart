@@ -51,10 +51,28 @@ class CallService {
   bool _isSpeakerOn = false;
   bool _isCameraOff = false;
 
-  /// Armed when the user taps Answer on the CallKit ringing screen (app was
-  /// killed). The WebRTC offer arrives moments later via WS replay — the UI
-  /// layer checks this flag and accepts immediately instead of ringing twice.
-  bool autoAnswerNextOffer = false;
+  /// The call the user answered on the phone's own ringing screen. If the app
+  /// was closed, the offer arrives moments later via WS replay. HomeScreen
+  /// then accepts immediately instead of ringing again.
+  String? autoAnswerCallId;
+  String? _declinedCallId;
+
+  /// Incoming calls ring on the iPhone's own call screen, not in the app.
+  bool usesCallKit = false;
+
+  bool shouldAutoAnswer(CallSession call) =>
+      call.state == CallState.ringing &&
+      call.callId.toLowerCase() == autoAnswerCallId;
+
+  void answerWhenReady(String callId) {
+    autoAnswerCallId = callId.toLowerCase();
+    if (_currentCall?.state == CallState.ringing) _notifyState();
+  }
+
+  /// Declined on the phone's own screen before the offer arrived. The caller
+  /// is told as soon as it does.
+  void declineWhenReady(String callId) =>
+      _declinedCallId = callId.toLowerCase();
 
   String? _myPubkey;
   String? _myName;
@@ -228,6 +246,12 @@ class CallService {
     bool isVideo = false,
   }) async {
     if (isBlocked?.call(callerPubkey) == true) return;
+    if (callId.toLowerCase() == _declinedCallId) {
+      _declinedCallId = null;
+      await _sendSignal(
+          callerPubkey, {'__type': 'call_declined', 'callId': callId});
+      return;
+    }
 
     // Rate limit: ignore repeated offers from the same caller within 5 seconds
     // (prevents duplicate delivery spam, but allows quick re-dial)

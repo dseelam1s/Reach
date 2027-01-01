@@ -10,6 +10,7 @@ from rest_framework_simplejwt.exceptions import InvalidToken, TokenError
 from rest_framework_simplejwt.tokens import AccessToken
 
 from bitchat.models import BitChatIdentity, Group, Message, PendingCallOffer, PendingMessage
+from apps.push.apns import UnknownDevice, send_call_push
 from apps.push.firebase_utils import send_push
 from apps.safety.rules import is_blocked, wants_push
 
@@ -151,7 +152,8 @@ class SignalingConsumer(AsyncWebsocketConsumer):
                 await self._store_call_offer(call_id, recipient_pub, data)
             # FCM push wakes app in background/killed — WS replay delivers the SDP
             caller_name = data.get('callerName') or 'Someone'
-            await self._push_notify_call(recipient_pub, caller_name)
+            await self._push_notify_call(
+                recipient_pub, caller_name, call_id, data.get('isVideo') is True)
 
         elif msg_type in ('call_answer', 'call_ended', 'call_declined', 'call_busy'):
             # Call resolved — delete pending offer so it isn't replayed on reconnect
@@ -292,9 +294,22 @@ class SignalingConsumer(AsyncWebsocketConsumer):
             pass
 
     @database_sync_to_async
-    def _push_notify_call(self, receiver_pub, caller_name):
+    def _push_notify_call(self, receiver_pub, caller_name, call_id, is_video):
         try:
             identity = BitChatIdentity.objects.get(pubkey=receiver_pub)
+            if identity.push_token_apns:
+                try:
+                    if send_call_push(
+                        identity.push_token_apns,
+                        call_id=call_id,
+                        caller_name=caller_name,
+                        sender_pubkey=self.pubkey,
+                        is_video=is_video,
+                    ):
+                        return  # the iPhone is ringing
+                except UnknownDevice:
+                    BitChatIdentity.objects.filter(pk=identity.pk).update(
+                        push_token_apns='')
             if identity.push_token_fcm:
                 send_push(
                     token=identity.push_token_fcm,
@@ -304,6 +319,8 @@ class SignalingConsumer(AsyncWebsocketConsumer):
                         'type': 'call',
                         'senderPubkey': self.pubkey,
                         'senderName': caller_name,
+                        'callId': call_id,
+                        'isVideo': 'true' if is_video else 'false',
                     },
                     # Data-only: the app's background handler shows the
                     # full-screen CallKit ringing UI instead of a banner.

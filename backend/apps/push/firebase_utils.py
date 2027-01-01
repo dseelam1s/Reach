@@ -33,6 +33,15 @@ def _init():
         pass
 
 
+def _ios_headers(sender: str) -> dict | None:
+    """Gives the notification the id the app uses for this chat (see _id in
+    message_notifier.dart), so the two replace each other."""
+    try:
+        return {'apns-collapse-id': str(int(sender[:7], 16))}
+    except ValueError:
+        return None
+
+
 def send_push(token: str, title: str, body: str, data: dict = None,
               data_only: bool = False) -> bool:
     """Send an FCM push notification. Returns True on success.
@@ -60,8 +69,14 @@ def send_push(token: str, title: str, body: str, data: dict = None,
             data=str_data if str_data else None,
             android=messaging.AndroidConfig(priority='high', notification=chat),
             apns=messaging.APNSConfig(
+                headers=_ios_headers(sender) if chat else None,
                 payload=messaging.APNSPayload(
-                    aps=messaging.Aps(sound='default')
+                    aps=messaging.Aps(
+                        sound='default',
+                        # iPhones ignore data-only calls, so show a banner.
+                        alert=messaging.ApsAlert(title=title, body=body)
+                        if data_only else None,
+                    )
                 )
             ),
             token=token,
