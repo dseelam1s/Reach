@@ -1,0 +1,132 @@
+name: iOS unsigned IPA (sideload test)
+
+# Builds an UNSIGNED Reach .ipa on a GitHub Mac runner for AltStore-style
+# sideload testing with a free Apple ID (7-day expiry, no push notifications).
+# This is NOT a store/TestFlight build. Real Firebase config files are
+# gitignored; clearly-dummy placeholders are generated inside CI only.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/ios-unsigned-ipa.yml"
+
+permissions:
+  contents: write
+
+jobs:
+  build-unsigned-ipa:
+    runs-on: macos-14
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Flutter (stable)
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Generate dummy Firebase config (CI only, never committed)
+        working-directory: mobile
+        run: |
+          cat > lib/firebase_options.dart <<'DART'
+          // Dummy placeholder generated in CI for unsigned sideload test builds.
+          // Real file is gitignored. Push notifications will not work with this.
+          import 'package:firebase_core/firebase_core.dart' show FirebaseOptions;
+          import 'package:flutter/foundation.dart'
+              show defaultTargetPlatform, kIsWeb, TargetPlatform;
+
+          class DefaultFirebaseOptions {
+            static FirebaseOptions get currentPlatform {
+              if (kIsWeb) return web;
+              switch (defaultTargetPlatform) {
+                case TargetPlatform.android:
+                  return android;
+                case TargetPlatform.iOS:
+                  return ios;
+                case TargetPlatform.macOS:
+                  return ios;
+                default:
+                  return web;
+              }
+            }
+
+            static const FirebaseOptions web = FirebaseOptions(
+              apiKey: 'dummy-api-key',
+              appId: '1:000000000000:web:0000000000000000000000',
+              messagingSenderId: '000000000000',
+              projectId: 'reach-dummy-test',
+            );
+
+            static const FirebaseOptions android = FirebaseOptions(
+              apiKey: 'dummy-api-key',
+              appId: '1:000000000000:android:0000000000000000000000',
+              messagingSenderId: '000000000000',
+              projectId: 'reach-dummy-test',
+              storageBucket: 'reach-dummy-test.appspot.com',
+            );
+
+            static const FirebaseOptions ios = FirebaseOptions(
+              apiKey: 'dummy-api-key',
+              appId: '1:000000000000:ios:0000000000000000000000',
+              messagingSenderId: '000000000000',
+              projectId: 'reach-dummy-test',
+              storageBucket: 'reach-dummy-test.appspot.com',
+              iosBundleId: 'com.reachapp.reach',
+            );
+          }
+          DART
+          cat > ios/Runner/GoogleService-Info.plist <<'PLIST'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>API_KEY</key><string>dummy-api-key</string>
+            <key>GCM_SENDER_ID</key><string>000000000000</string>
+            <key>PLIST_VERSION</key><string>1</string>
+            <key>BUNDLE_ID</key><string>com.reachapp.reach</string>
+            <key>PROJECT_ID</key><string>reach-dummy-test</string>
+            <key>STORAGE_BUCKET</key><string>reach-dummy-test.appspot.com</string>
+            <key>IS_ADS_ENABLED</key><false/>
+            <key>IS_ANALYTICS_ENABLED</key><false/>
+            <key>IS_APPINVITE_ENABLED</key><true/>
+            <key>IS_GCM_ENABLED</key><true/>
+            <key>IS_SIGNIN_ENABLED</key><true/>
+            <key>GOOGLE_APP_ID</key><string>1:000000000000:ios:0000000000000000000000</string>
+          </dict>
+          </plist>
+          PLIST
+          echo "dummy Firebase config generated"
+
+      - name: Flutter pub get
+        working-directory: mobile
+        run: flutter pub get
+
+      - name: Build iOS release (no codesign)
+        working-directory: mobile
+        run: flutter build ios --release --no-codesign
+
+      - name: Package unsigned IPA
+        run: |
+          mkdir -p Payload
+          cp -R mobile/build/ios/iphoneos/Runner.app Payload/
+          zip -qry Reach-unsigned.ipa Payload
+          ls -lh Reach-unsigned.ipa
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Reach-unsigned-ipa
+          path: Reach-unsigned.ipa
+          retention-days: 14
+
+      - name: Publish IPA as GitHub Release (public download)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="ios-test-${{ github.run_number }}"
+          gh release create "$TAG" Reach-unsigned.ipa \
+            --title "Reach unsigned iOS test build $TAG" \
+            --notes "Unsigned IPA for AltStore sideload testing only (free Apple ID, 7-day expiry, no push notifications). Built from ${{ github.sha }} with dummy Firebase config generated in CI. Not a store build."
