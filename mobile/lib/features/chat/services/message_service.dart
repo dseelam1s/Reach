@@ -826,18 +826,11 @@ class MessageService {
       content: emoji,
       type: 'reaction',
       timestamp: DateTime.now().millisecondsSinceEpoch ~/ 1000,
-      status: 'read',
       replyToId: targetId,
     );
     await _dbService.insertMessage(row);
     _messageController.add(row);
-
-    final wire = row.copyWith(
-      content: jsonEncode(
-          {'__type': 'reaction', 'targetId': targetId, 'emoji': emoji}),
-    );
-    if (_shouldUseOnline()) await _trySendServer(wire);
-    if (_shouldUseOffline()) await _trySendBitChat(wire);
+    await _retryMessage(row.id); // stays queued if there is no connection
   }
 
   /// Delete for everyone: tombstone locally and tell the peer to do the same.
@@ -1520,6 +1513,15 @@ class MessageService {
           'replyToId': message.replyToId,
           if (message.replySnippet != null)
             'replySnippet': message.replySnippet,
+        }),
+      );
+    }
+    if (message.type == 'reaction') {
+      return message.copyWith(
+        content: jsonEncode({
+          '__type': 'reaction',
+          'targetId': message.replyToId,
+          'emoji': message.content,
         }),
       );
     }

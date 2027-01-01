@@ -390,6 +390,25 @@ void main() {
       });
     });
 
+    test('made offline are sent once the connection returns', () async {
+      await withServer(() async {
+        await start(internet: false);
+        await service.sendReaction(peer, 'target', '😂');
+        expect((await db.getPendingMessages(me)).single.type, 'reaction');
+
+        service.setSignalingService(socket);
+        await start(internet: true);
+        final p = socket.sent.single;
+        expect(p['messageType'], 'reaction');
+        expect(jsonDecode(await openAsPeer(p['encryptedContent'] as String)),
+            {'__type': 'reaction', 'targetId': 'target', 'emoji': '😂'});
+
+        service.retryPendingMessages();
+        await settle();
+        expect(socket.sent, hasLength(1)); // and only once
+      });
+    });
+
     for (final envelope in ['dm', 'reaction']) {
       test('are stored when received as "$envelope"', () async {
         await withServer(() async {

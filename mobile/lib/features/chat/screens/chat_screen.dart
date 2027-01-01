@@ -275,6 +275,7 @@ class _ChatScreenState extends State<ChatScreen>
       final m = _messages[i];
       if (m.type == 'delivery_receipt' ||
           m.type == 'read_receipt' ||
+          m.type == 'reaction' ||
           m.type == 'status_update') {
         continue;
       }

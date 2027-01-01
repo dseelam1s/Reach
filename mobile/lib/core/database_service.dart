@@ -430,7 +430,8 @@ class DatabaseService {
     final maps = await db.rawQuery(
       "SELECT * FROM messages WHERE status IN ('pending', 'failed') "
       "AND senderPubkey = ? AND groupId IS NULL "
-      "AND type IN ('dm', 'text', 'image', 'voice_note', 'read_receipt')",
+      "AND type IN ('dm', 'text', 'image', 'voice_note', 'reaction', "
+      "'read_receipt')",
       [myPubkey],
     );
     return maps.map((m) => Message.fromMap(m)).toList();

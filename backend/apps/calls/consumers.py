@@ -254,9 +254,15 @@ class SignalingConsumer(AsyncWebsocketConsumer):
         return created
 
     @database_sync_to_async
-    def _update_message_status(self, message_id, receiver_pub, new_status):
+    def _update_message_status(self, message_id, sender_pub, new_status):
+        # The receipt goes to the message's sender; whoever is connected here
+        # is the one who received (and now read) it.
         try:
-            msg = Message.objects.get(message_id=message_id, receiver_pubkey=receiver_pub)
+            msg = Message.objects.get(
+                message_id=message_id,
+                sender_pubkey=sender_pub,
+                receiver_pubkey=self.pubkey,
+            )
             if new_status == 'delivered' and msg.status == Message.STATUS_SENT:
                 msg.status       = Message.STATUS_DELIVERED
                 msg.delivered_at = timezone.now()
