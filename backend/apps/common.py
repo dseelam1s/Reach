@@ -1,5 +1,8 @@
 """Shared helpers used across multiple domain apps."""
+import hashlib
+import hmac
 import os
+import re
 import uuid
 
 from django.conf import settings
@@ -11,7 +14,38 @@ from rest_framework_simplejwt.tokens import RefreshToken
 from bitchat.models import BitChatIdentity
 
 
-def upload_file(file, folder: str, resource_type: str = 'auto') -> str:
+def _owner_tag(pubkey: str) -> str:
+    """Marks an upload as [pubkey]'s without revealing the key to Cloudinary."""
+    digest = hmac.new(settings.SECRET_KEY.encode(), pubkey.encode(), hashlib.sha256)
+    return f'owner-{digest.hexdigest()[:40]}'
+
+
+def delete_uploads(pubkey: str, old_picture_url: str = '') -> None:
+    """Delete every file [pubkey] uploaded. Raises if Cloudinary refuses.
+
+    Files uploaded before owner tags existed can't be traced, except the
+    current profile picture: pass its URL as [old_picture_url].
+    """
+    if not settings.CLOUDINARY_CLOUD_NAME:
+        return
+    import cloudinary.api
+    import cloudinary.uploader
+    for resource_type in ('image', 'video'):
+        cursor = {}
+        while True:
+            result = cloudinary.api.delete_resources_by_tag(
+                _owner_tag(pubkey), resource_type=resource_type,
+                invalidate=True, timeout=20, **cursor)
+            if not result.get('next_cursor'):
+                break
+            cursor = {'next_cursor': result['next_cursor']}
+
+    match = re.search(r'/upload/(?:v\d+/)?(bitchat/profiles/[\w-]+)\.\w+$', old_picture_url)
+    if match:
+        cloudinary.uploader.destroy(match[1], invalidate=True, timeout=20)
+
+
+def upload_file(file, folder: str, owner: str, resource_type: str = 'auto') -> str:
     """Upload a file and return its permanent public URL.
 
     Uses Cloudinary when CLOUDINARY_CLOUD_NAME is configured (production).
@@ -21,6 +55,7 @@ def upload_file(file, folder: str, resource_type: str = 'auto') -> str:
     Args:
         file: InMemoryUploadedFile from request.FILES
         folder: logical folder name, e.g. 'images', 'audio', 'profiles'
+        owner: uploader's pubkey, so the file can be deleted with the account
         resource_type: 'image', 'video' (covers audio too), or 'auto'
 
     Returns:
@@ -35,6 +70,7 @@ def upload_file(file, folder: str, resource_type: str = 'auto') -> str:
             file,
             folder=f'bitchat/{folder}',
             resource_type=resource_type,
+            tags=[_owner_tag(owner)],
         )
         return result['secure_url']
 

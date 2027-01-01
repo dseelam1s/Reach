@@ -70,6 +70,7 @@ no internet. We'd love your feedback.
 ## Data Safety form — answers
 - Data collected: Device or other IDs (public key / short ID), Photos (if user sets profile pic or sends), Messages (stored encrypted, cannot read)
 - Data encrypted in transit: Yes
-- Users can request deletion: Yes (email)
+- Users can request deletion: Yes (in the app: Profile → Settings → Delete Account)
+- Account deletion URL: (GitHub Pages URL)#delete-account
 - No data sold to third parties
 - No data shared with third parties for ads

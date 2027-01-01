@@ -17,6 +17,7 @@ import 'package:bitchat_messenger/core/server_service.dart';
 import 'package:bitchat_messenger/features/profile/services/profile_picture_cache_service.dart';
 import 'package:bitchat_messenger/features/contacts/models/contact.dart';
 import 'package:bitchat_messenger/features/campfire/screens/ember_shelf_screen.dart';
+import 'package:bitchat_messenger/features/profile/screens/delete_account_dialog.dart';
 import 'package:bitchat_messenger/features/safety/safety_ui.dart';
 
 // ── Profile Screen (Tab: Me) ──────────────────────────────────────────────────
@@ -836,6 +837,14 @@ class _SettingsScreenState extends State<_SettingsScreen> {
                       messageService: widget.messageService),
                 ),
               )),
+          const Divider(height: 1, indent: 20),
+          _tile(Icons.delete_forever_outlined, 'Delete Account',
+              onTap: () => showDialog<void>(
+                    context: context,
+                    barrierDismissible: false,
+                    builder: (_) => DeleteAccountDialog(
+                        messageService: widget.messageService),
+                  )),
 
           const SizedBox(height: 24),
 

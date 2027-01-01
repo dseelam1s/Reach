@@ -241,6 +241,22 @@ class DatabaseService {
     }
   }
 
+  /// Empties every table (account deletion). The file itself stays, because
+  /// this object keeps it open for the next account.
+  Future<void> deleteEverything() async {
+    final db = await database;
+    final tables = await db.query('sqlite_master',
+        columns: ['name'],
+        where: "type = 'table' AND name NOT LIKE 'sqlite_%' "
+            "AND name != 'android_metadata'");
+    await db.transaction((txn) async {
+      for (final t in tables) {
+        await txn.delete(t['name'] as String);
+      }
+    });
+    await db.execute('VACUUM'); // or the old text stays readable in the file
+  }
+
   // ── Blocked / muted people ────────────────────────────────────────────────
 
   Future<void> _createPeerSettingsTable(Database db) async {

@@ -34,6 +34,8 @@ urlpatterns = [
     path('messages/pending/',               views.pending_messages,         name='pending_messages'),
     path('messages/pending/ack/',           views.pending_ack,              name='pending_ack'),
 
+    path('account/',                        views.account_delete,           name='account_delete'),
+
     # ── Safety ────────────────────────────────────────────────────────────
     path('peers/',                          views.peer_settings,            name='peer_settings'),
     path('report/',                         views.report_user,              name='report_user'),

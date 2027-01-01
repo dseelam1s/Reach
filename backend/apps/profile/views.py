@@ -135,7 +135,7 @@ def profile_picture_upload(request):
         return Response({'detail': 'Image too large (max 2MB).'}, status=status.HTTP_400_BAD_REQUEST)
 
     try:
-        url = upload_file(image, folder='profiles', resource_type='image')
+        url = upload_file(image, folder='profiles', owner=identity.pubkey, resource_type='image')
     except Exception:
         return Response({'detail': 'Upload failed. Please try again.'}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 

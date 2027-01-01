@@ -430,6 +430,9 @@ class MessageService {
   /// connectivity appears after an offline launch.
   void Function()? onInternetRegained;
 
+  /// Erases this phone and restarts at the welcome screen. Wired in main.dart.
+  Future<void> Function()? onAccountDeleted;
+
   /// Fetch messages that were relayed to the server on our behalf while we
   /// were offline (A sent → C had internet → C posted to server → we fetch now).
   Future<void> _fetchPendingFromServer() async {

@@ -165,6 +165,9 @@ class SignalingConsumer(AsyncWebsocketConsumer):
             'status': 'sent',
         }))
 
+    async def account_deleted(self, event):
+        await self.close(code=4001)
+
     async def signal_message(self, event):
         await self.send(text_data=json.dumps(event['payload']))
 

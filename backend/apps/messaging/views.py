@@ -169,7 +169,7 @@ def message_image_upload(request):
         return Response({'detail': 'Image too large (max 5MB).'}, status=status.HTTP_400_BAD_REQUEST)
 
     try:
-        url = upload_file(image, folder='images', resource_type='image')
+        url = upload_file(image, folder='images', owner=request.user.username, resource_type='image')
         return Response({'url': url})
     except Exception:
         return Response({'detail': 'Upload failed. Please try again.'}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
@@ -195,7 +195,7 @@ def message_audio_upload(request):
 
     try:
         # Cloudinary uses resource_type='video' for all audio formats
-        url = upload_file(audio, folder='audio', resource_type='video')
+        url = upload_file(audio, folder='audio', owner=request.user.username, resource_type='video')
         return Response({'url': url})
     except Exception:
         return Response({'detail': 'Upload failed. Please try again.'}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)

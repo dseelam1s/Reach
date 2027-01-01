@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io' show Platform;
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
@@ -9,6 +10,7 @@ import 'package:bitchat_messenger/firebase_options.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:permission_handler/permission_handler.dart';
+import 'package:bitchat_messenger/core/account_wipe.dart';
 import 'package:bitchat_messenger/core/key_manager.dart';
 import 'package:bitchat_messenger/core/theme.dart';
 import 'package:bitchat_messenger/core/theme_notifier.dart';
@@ -283,6 +285,8 @@ class _AppInitializerState extends State<AppInitializer>
   CampfireService? _campfireService;
   BitChatService? _bitchatService;
   ContactResolverService? _contactResolver;
+  SignalingService? _signalingService;
+  StreamSubscription? _callkitSub;
   KeyManager? _pendingKeyManager;
   late AnimationController _pulseController;
 
@@ -301,12 +305,45 @@ class _AppInitializerState extends State<AppInitializer>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _pulseController.dispose();
-    _messageService?.dispose();
-    _callService?.dispose();
-    _contactResolver?.dispose();
+    _disposeServices();
     ServerService().dispose();
     ForegroundServiceHelper.stop();
     super.dispose();
+  }
+
+  void _disposeServices() {
+    _callkitSub?.cancel();
+    _signalingService?.dispose();
+    _contactResolver?.dispose();
+    _callService?.dispose();
+    _campfireService?.dispose();
+    _groupService?.dispose();
+    _messageService?.dispose(); // also stops Bluetooth
+  }
+
+  /// The server deleted the account: stop everything, erase this phone and
+  /// start over at the welcome screen.
+  Future<void> _onAccountDeleted() async {
+    await AccountWipe.markPending(); // finished on next launch if we're killed
+    _globalMessageService = null;
+    _globalCallService = null;
+    _globalSignalingService = null;
+    _globalDbService = null;
+    navigatorKey.currentState?.popUntil((route) => route.isFirst);
+    setState(() {
+      _isLoading = true;
+      _statusText = 'Deleting your data...';
+      _progress = 0.5;
+    });
+    await WidgetsBinding.instance.endOfFrame; // screens let go of services
+    _disposeServices();
+    _bitchatService = null;
+    ForegroundServiceHelper.stop();
+    try {
+      await _localNotifications.cancelAll();
+    } catch (_) {}
+    PaintingBinding.instance.imageCache.clear();
+    await _initialize(); // sees the pending wipe and runs it
   }
 
   // Called by iOS when the app returns to foreground after being suspended
@@ -365,6 +402,11 @@ class _AppInitializerState extends State<AppInitializer>
 
   Future<void> _initialize() async {
     try {
+      if (await AccountWipe.isPending()) {
+        await AccountWipe.run(DatabaseService());
+        await themeNotifier.load();
+      }
+
       final keyManager = KeyManager();
       _pendingKeyManager = keyManager;
 
@@ -423,9 +465,11 @@ class _AppInitializerState extends State<AppInitializer>
         keyManager: keyManager,
       );
       _messageService = messageService;
+      messageService.onAccountDeleted = _onAccountDeleted;
 
       // Set up SignalingService — WebSocket call signaling
       final signalingService = SignalingService();
+      _signalingService = signalingService;
 
       // Set up CallService — routes WebRTC signals
       final callService = CallService(
@@ -515,7 +559,7 @@ class _AppInitializerState extends State<AppInitializer>
       // Answer/Decline on the native ringing screen; the WebRTC offer itself
       // arrives via WS replay once the app connects, so Answer just arms
       // auto-accept for the offer that's about to land.
-      FlutterCallkitIncoming.onEvent.listen((event) {
+      _callkitSub = FlutterCallkitIncoming.onEvent.listen((event) {
         switch (event) {
           case CallEventActionCallAccept():
             final cur = callService.currentCall;

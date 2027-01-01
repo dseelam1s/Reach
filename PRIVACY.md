@@ -46,9 +46,19 @@ search or see you on their radar. Turn it off and only your existing
 contacts can reach you.
 
 ## Data deletion
-Uninstalling the app deletes your keys and local data. Server-side data
-(short ID, pending ciphertext, push token) becomes orphaned and is removed
-in routine cleanup. For explicit deletion requests contact us.
+In the app: **Profile → Settings → Delete Account**. This permanently deletes
+your ID, profile, photo, backups, undelivered messages, push token, and the
+photos and voice notes you sent, from our server and our media provider, and
+erases Reach from your phone. It happens immediately and cannot be undone.
+
+What remains: messages other people already received stay on their phones.
+Abuse reports about an account are kept for safety; reports you sent are kept
+without your identity. Some older media, uploaded before this feature existed,
+cannot be linked to an account and is not removed automatically.
+
+Uninstalling the app removes data from your phone but does not delete your
+account. If you can't open the app, email us to request deletion and include
+your 8-digit ID.
 
 ## Contact
 durgareddyseelam09@gmail.com

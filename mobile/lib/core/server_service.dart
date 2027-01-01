@@ -31,6 +31,10 @@ class ServerService {
   String? _authPrivateKey;
   String? _authPublicKey;
 
+  /// Accounts deleted in this session. A startup or token refresh still in
+  /// flight must not sign in again, which would recreate the account.
+  final _deletedKeys = <String>{};
+
 
   // ── Token access ─────────────────────────────────────────────────────────
 
@@ -293,6 +297,7 @@ class ServerService {
   /// Returns `{'access': ..., 'refresh': ..., 'is_registered': bool}` or null.
   Future<Map<String, dynamic>?> authenticate(
       String privateKey, String publicKey) async {
+    if (_deletedKeys.contains(publicKey)) return null;
     _authPrivateKey = privateKey;
     _authPublicKey = publicKey;
     // 1. Fetch challenge
@@ -794,6 +799,29 @@ class ServerService {
   Future<void> signOut() async => _clearTokens();
 
   void dispose() => _client.close();
+
+  /// Permanently delete my account on the server. True once it is gone.
+  ///
+  /// Signs in again first, so it also works when an earlier try succeeded but
+  /// its answer got lost.
+  Future<bool> deleteAccount(String privateKey, String publicKey) async {
+    if (!await wakeup()) return false;
+    if (await authenticate(privateKey, publicKey) == null) return false;
+    try {
+      // Long timeout: the server also deletes every uploaded file.
+      final res = await _client
+          .delete(_uri('account/'), headers: _authHeaders())
+          .timeout(const Duration(seconds: 90));
+      if (res.statusCode != 200) return false;
+    } catch (_) {
+      return false;
+    }
+    _deletedKeys.add(publicKey);
+    _authPrivateKey = null;
+    _authPublicKey = null;
+    await _clearTokens();
+    return true;
+  }
 
   // ── Startup flow ─────────────────────────────────────────────────────────
 
