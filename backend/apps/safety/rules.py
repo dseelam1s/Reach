@@ -24,3 +24,10 @@ def is_muted(receiver, sender) -> bool:
     return PeerSetting.objects.filter(
         owner_pubkey=receiver, peer_pubkey=sender,
         muted_until__gt=int(time.time())).exists()
+
+
+def muted_by(chat) -> set:
+    """Everyone who muted [chat]. Groups are muted under their group id."""
+    return set(PeerSetting.objects.filter(
+        peer_pubkey=chat, muted_until__gt=int(time.time()),
+    ).values_list('owner_pubkey', flat=True))

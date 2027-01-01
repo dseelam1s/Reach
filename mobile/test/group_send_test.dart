@@ -15,6 +15,7 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:bitchat_messenger/core/database_service.dart';
 import 'package:bitchat_messenger/core/key_manager.dart';
 import 'package:bitchat_messenger/core/nip44.dart';
+import 'package:bitchat_messenger/core/peer_settings_service.dart';
 import 'package:bitchat_messenger/core/server_service.dart';
 import 'package:bitchat_messenger/core/signaling_service.dart';
 import 'package:bitchat_messenger/features/chat/models/message.dart';
@@ -51,8 +52,6 @@ class _ScreenDb implements DatabaseService {
           {int limit = 50, int offset = 0}) async =>
       messages;
   @override
-  Future<void> markGroupMessagesRead(String id, String me) async {}
-  @override
   Future<void> updateGroupInfo(String groupId,
       {String? name,
       int? memberCount,
@@ -62,7 +61,25 @@ class _ScreenDb implements DatabaseService {
   dynamic noSuchMethod(Invocation i) => super.noSuchMethod(i);
 }
 
+class _Mutes extends ChangeNotifier implements PeerSettingsService {
+  int until = 0;
+  @override
+  bool isMuted(String id) => until > 0;
+  @override
+  Future<void> setMutedUntil(String id, int value) async {
+    expect(id, 'g1');
+    until = value;
+    notifyListeners();
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation i) => super.noSuchMethod(i);
+}
+
 class _ScreenGroups implements GroupService {
+  int timesRead = 0;
+  @override
+  Future<void> markRead(String id) async => timesRead++;
   final updates = StreamController<String>.broadcast();
   final retried = <String>[];
   @override
@@ -252,6 +269,7 @@ void main() {
   testWidgets('the chat says what happened to each message', (tester) async {
     final screenDb = _ScreenDb();
     final service = _ScreenGroups();
+    final mutes = _Mutes();
     Message msg(String id, String status) => Message(
         id: id,
         senderPubkey: 'me',
@@ -272,7 +290,8 @@ void main() {
                 groupId: 'g1',
                 dbService: screenDb,
                 groupService: service,
-                myPubkey: 'me'))),
+                myPubkey: 'me',
+                peerSettings: mutes))),
         () => MockClient((_) async => http.Response('{}', 404)));
     await tester.pumpAndSettle();
     expect(find.text('Sent'), findsOneWidget); // the newest only
@@ -284,5 +303,53 @@ void main() {
     service.updates.add('g1');
     await tester.pumpAndSettle();
     expect(find.text('Waiting to send'), findsOneWidget);
+
+    // Messages that come in behind another app are read on return.
+    final binding = tester.binding;
+    for (final s in [
+      AppLifecycleState.inactive, AppLifecycleState.hidden, //
+      AppLifecycleState.paused,
+    ]) {
+      binding.handleAppLifecycleStateChanged(s);
+    }
+    final before = service.timesRead;
+    service.updates.add('g1');
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(service.timesRead, before);
+    for (final s in [
+      AppLifecycleState.hidden, AppLifecycleState.inactive, //
+      AppLifecycleState.resumed,
+    ]) {
+      binding.handleAppLifecycleStateChanged(s);
+    }
+    expect(service.timesRead, before + 1);
+
+    expect(GroupChatScreen.isOpen('g1'), isTrue);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Mute'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Always'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Unmute'));
+    await tester.pumpAndSettle();
+    expect(mutes.until, 0);
+    expect(find.byTooltip('Mute'), findsOneWidget);
+  });
+
+  test('reading a group clears its badge and notification', () async {
+    final cleared = <String>[];
+    groups.onGroupRead = cleared.add;
+    await db.insertMessage(Message(
+        id: 'in',
+        senderPubkey: 'peer',
+        receiverPubkey: 'g1',
+        content: 'hi',
+        timestamp: 1,
+        status: 'delivered',
+        groupId: 'g1'));
+    expect(await db.getGroupUnreadCounts(me), {'g1': 1});
+    await groups.markRead('g1');
+    expect(await db.getGroupUnreadCounts(me), isEmpty);
+    expect(cleared, ['g1']);
   });
 }

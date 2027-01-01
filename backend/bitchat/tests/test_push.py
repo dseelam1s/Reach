@@ -1,7 +1,7 @@
 import json
 import os
 import time
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import httpx
 import jwt
@@ -20,9 +20,10 @@ class PushTests(SimpleTestCase):
     def push(self, **kw):
         with patch.object(firebase_utils, '_init'), \
                 patch.object(firebase_utils.firebase_admin, '_apps', {'x': 1}), \
-                patch.object(firebase_utils.messaging, 'send') as send:
+                patch.object(firebase_utils.messaging, 'send_each') as send:
+            send.return_value.success_count = 1
             self.assertTrue(firebase_utils.send_push('phone', 't', 'b', **kw))
-        return send.call_args.args[0]
+        return send.call_args.args[0][0]
 
     def test_messages_from_one_person_share_a_notification(self):
         """The app (message_notifier.dart) relies on this exact tag."""
@@ -31,6 +32,22 @@ class PushTests(SimpleTestCase):
         self.assertEqual(sent.android.priority, 'high')
         # The same on iPhone; message_notifier_test.dart checks this number.
         self.assertEqual(sent.apns.headers, {'apns-collapse-id': '178956970'})
+
+    def test_group_messages_share_one_per_group(self):
+        sent = self.push(data={'type': 'group', 'groupId': 'g_' + ALICE[:32]})
+        self.assertEqual(sent.android.notification.tag, 'chat_g_' + ALICE[:32])
+        self.assertEqual(sent.apns.headers, {'apns-collapse-id': '178956970'})
+
+    def test_one_bad_batch_does_not_stop_the_rest(self):
+        answers = [Exception('down'), Mock(success_count=5)]
+        with patch.object(firebase_utils, '_init'), \
+                patch.object(firebase_utils.firebase_admin, '_apps', {'x': 1}), \
+                patch.object(firebase_utils.messaging, 'send_each',
+                             side_effect=answers), \
+                self.assertLogs('apps.push.firebase_utils', 'ERROR'):
+            self.assertEqual(firebase_utils.send_pushes(
+                [{'token': str(n), 'title': 't', 'body': 'b'}
+                 for n in range(25)]), 5)
 
     def test_calls_stay_data_only(self):
         sent = self.push(data={'type': 'call', 'senderPubkey': ALICE},

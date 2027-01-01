@@ -74,9 +74,10 @@ void main() {
     debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
     IOSFlutterLocalNotificationsPlugin.registerWith();
     await notifier.chatRead('a' * 64);
+    await notifier.chatRead('g_${'a' * 32}');
     debugDefaultTargetPlatformOverride = null;
     // test_push.py checks the same number.
-    expect(calls.single.method, 'cancel');
-    expect(calls.single.arguments, 178956970);
+    expect(calls.map((c) => c.method), ['cancel', 'cancel']);
+    expect(calls.map((c) => c.arguments), [178956970, 178956970]);
   });
 }

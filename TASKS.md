@@ -47,11 +47,10 @@ if a decision is needed.
   `mobile/ios/PUSH_SETUP.md`
 - [x] Group messages: waiting / sent / failed, confirmed by the server, kept
   across restarts
+- [x] Group message notifications, and muting a group
 
 ## Next, in order
 
-- [ ] Group messages don't send a push notification, so members with Reach
-  closed only see them when they open it
 - [ ] Bluetooth messages: show "Delivered" from a receipt that can't be
   faked, and resend through the server if none comes
 - [ ] Call relay (TURN) username and password are in the app's source: get

@@ -21,6 +21,8 @@ don't, and the permissions the app uses.
 - Encrypted (unreadable) messages awaiting delivery — deleted after delivery
   or 7 days.
 - A push-notification token (Firebase Cloud Messaging) so your phone rings.
+  Notifications pass through Google's and Apple's push services. They name
+  the sender or group, never what was written.
 - If you upload a profile photo, it is stored with our media provider
   (Cloudinary) and is visible to people you talk to.
 - Optional encrypted backups (keys, contacts) — encrypted on your device

@@ -36,10 +36,12 @@ class MessageNotifier {
   static String _tag(String pubkey) => 'chat_$pubkey';
 
   /// iOS has no tags, so there the id tells chats apart.
-  static int _id(String pubkey) =>
-      defaultTargetPlatform == TargetPlatform.android || pubkey.length < 7
-          ? 0
-          : int.tryParse(pubkey.substring(0, 7), radix: 16) ?? 0;
+  static int _id(String chatId) {
+    final hex = chatId.startsWith('g_') ? chatId.substring(2) : chatId;
+    return defaultTargetPlatform == TargetPlatform.android || hex.length < 7
+        ? 0
+        : int.tryParse(hex.substring(0, 7), radix: 16) ?? 0;
+  }
 
   Future<void> messageArrived(Message message, {String? senderName}) async {
     if (!appIsInBackground) return;
@@ -73,10 +75,11 @@ class MessageNotifier {
     }
   }
 
-  /// The chat was read: its notification is no longer news.
-  Future<void> chatRead(String pubkey) async {
+  /// The chat was read: its notification is no longer news. [chatId] is a
+  /// person's pubkey or a group id.
+  Future<void> chatRead(String chatId) async {
     try {
-      await _plugin.cancel(_id(pubkey), tag: _tag(pubkey));
+      await _plugin.cancel(_id(chatId), tag: _tag(chatId));
     } catch (_) {}
   }
 }

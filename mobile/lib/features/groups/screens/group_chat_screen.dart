@@ -6,6 +6,8 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:record/record.dart';
+import 'package:bitchat_messenger/core/message_notifier.dart';
+import 'package:bitchat_messenger/core/peer_settings_service.dart';
 import 'package:bitchat_messenger/core/server_service.dart';
 import 'package:bitchat_messenger/core/theme.dart';
 import 'package:bitchat_messenger/core/widgets/permission_ui.dart';
@@ -14,6 +16,7 @@ import 'package:bitchat_messenger/core/widgets/voice_player.dart';
 import 'package:bitchat_messenger/features/chat/models/message.dart';
 import 'package:bitchat_messenger/features/contacts/models/contact.dart';
 import 'package:bitchat_messenger/features/groups/services/group_service.dart';
+import 'package:bitchat_messenger/features/safety/safety_ui.dart';
 
 /// Group conversation. In blind groups, incoming messages carry a
 /// 'Member N' senderLabel from the server, so members never see each
@@ -23,6 +26,7 @@ class GroupChatScreen extends StatefulWidget {
   final DatabaseService dbService;
   final GroupService groupService;
   final String myPubkey;
+  final PeerSettingsService peerSettings; // groups are muted like people
 
   const GroupChatScreen({
     super.key,
@@ -30,7 +34,14 @@ class GroupChatScreen extends StatefulWidget {
     required this.dbService,
     required this.groupService,
     required this.myPubkey,
+    required this.peerSettings,
   });
+
+  static final _open = <_GroupChatScreenState>[];
+
+  /// Whether the most recently opened group is this one.
+  static bool isOpen(String groupId) =>
+      _open.isNotEmpty && _open.last.widget.groupId == groupId;
 
   @override
   State<GroupChatScreen> createState() => _GroupChatScreenState();
@@ -43,6 +54,7 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
   Map<String, dynamic>? _group;
   List<Message> _messages = [];
   StreamSubscription? _sub;
+  late final AppLifecycleListener _lifecycle;
   bool _isRecording = false;
   int _recordSecs = 0;
   Timer? _recordTimer;
@@ -58,6 +70,8 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
   @override
   void initState() {
     super.initState();
+    GroupChatScreen._open.add(this);
+    _lifecycle = AppLifecycleListener(onResume: _markRead);
     _load();
     _syncFromServer();
     _sub = widget.groupService.groupUpdates.listen((gid) {
@@ -85,6 +99,8 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
 
   @override
   void dispose() {
+    GroupChatScreen._open.remove(this);
+    _lifecycle.dispose();
     _sub?.cancel();
     _recordTimer?.cancel();
     _recorder.dispose();
@@ -133,11 +149,16 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
         .sendGroupVoice(widget.groupId, File(path), secs);
   }
 
+  /// Being in the room means you've seen it: clears the unread badge and the
+  /// notification. Not while another app is open; that waits for the return.
+  Future<void> _markRead() async {
+    if (!appIsInBackground) await widget.groupService.markRead(widget.groupId);
+  }
+
   Future<void> _load() async {
     final group = await widget.dbService.getGroup(widget.groupId);
     final msgs = await widget.dbService.getGroupMessages(widget.groupId);
-    // Being in the room means you've seen it — clears the unread badge.
-    await widget.dbService.markGroupMessagesRead(widget.groupId, widget.myPubkey);
+    await _markRead();
     if (!mounted) return;
     // A status change must not pull someone away from older messages.
     final hasNew = msgs.lastOrNull?.id != _messages.lastOrNull?.id;
@@ -368,6 +389,24 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
             ],
           ),
         ),
+        actions: [
+          ListenableBuilder(
+            listenable: widget.peerSettings,
+            builder: (context, _) {
+              final muted = widget.peerSettings.isMuted(widget.groupId);
+              return IconButton(
+                tooltip: muted ? 'Unmute' : 'Mute',
+                icon: Icon(muted
+                    ? Icons.notifications_off_outlined
+                    : Icons.notifications_outlined),
+                onPressed: () => muted
+                    ? widget.peerSettings.setMutedUntil(widget.groupId, 0)
+                    : showMuteSheet(
+                        context, widget.peerSettings, widget.groupId),
+              );
+            },
+          ),
+        ],
       ),
       body: Column(
         children: [

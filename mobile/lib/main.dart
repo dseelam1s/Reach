@@ -3,7 +3,6 @@ import 'dart:io' show Platform;
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
-import 'package:uuid/uuid.dart';
 import 'package:bitchat_messenger/firebase_options.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -30,6 +29,7 @@ import 'package:bitchat_messenger/features/mesh/services/foreground_service.dart
 import 'package:bitchat_messenger/features/chat/screens/chat_screen.dart';
 import 'package:bitchat_messenger/app/home_screen.dart';
 import 'package:bitchat_messenger/features/campfire/services/campfire_service.dart';
+import 'package:bitchat_messenger/features/groups/screens/group_chat_screen.dart';
 import 'package:bitchat_messenger/features/groups/services/group_service.dart';
 import 'package:bitchat_messenger/features/auth/screens/onboarding_screen.dart';
 
@@ -42,20 +42,39 @@ final navigatorKey = GlobalKey<NavigatorState>();
 // Globals set once services are ready — safe to read from notification handlers
 MessageService? _globalMessageService;
 DatabaseService? _globalDbService;
+GroupService? _globalGroupService;
 CallService? _globalCallService;
 SignalingService? _globalSignalingService;
 
 /// Chat to open once the services are ready (app launched from a notification).
 String? _pendingChat;
 
-/// Navigate to a chat screen from a notification tap.
-/// Looks up the contact in the DB and opens ChatScreen.
-void _openChatFromPubkey(String senderPubkey) async {
+/// Opens the chat a notification is about: [chatId] is a person's pubkey or a
+/// group id.
+void _openChat(String chatId) async {
   final messageService = _globalMessageService;
   if (messageService == null) {
-    _pendingChat = senderPubkey;
+    _pendingChat = chatId;
     return;
   }
+  final groupService = _globalGroupService;
+  final db = _globalDbService;
+  if (chatId.startsWith('g_')) {
+    if (groupService == null || db == null) return;
+    if (GroupChatScreen.isOpen(chatId)) return;
+    if (await db.getGroup(chatId) == null) return; // no longer in it
+    navigatorKey.currentState?.push(MaterialPageRoute(
+      builder: (_) => GroupChatScreen(
+        groupId: chatId,
+        dbService: db,
+        groupService: groupService,
+        myPubkey: messageService.publicKey ?? '',
+        peerSettings: messageService.peerSettings,
+      ),
+    ));
+    return;
+  }
+  final senderPubkey = chatId;
   if (ChatScreen.isOpen(senderPubkey)) return; // already looking at it
 
   String? contactName;
@@ -81,9 +100,10 @@ void _openChatFromPubkey(String senderPubkey) async {
 void _handleNotificationTap(RemoteMessage message) {
   final type = message.data['type'] as String?;
   if (type == 'call') return; // call offer comes via WebSocket, not tap
-  final senderPubkey = message.data['senderPubkey'] as String?;
-  if (senderPubkey != null && senderPubkey.isNotEmpty) {
-    _openChatFromPubkey(senderPubkey);
+  final chatId = (message.data['groupId'] ?? message.data['senderPubkey'])
+      as String?;
+  if (chatId != null && chatId.isNotEmpty) {
+    _openChat(chatId);
   }
 }
 
@@ -110,7 +130,7 @@ Future<void> _setUpLocalNotifications() async {
     // "type|senderPubkey"
     final parts = (payload ?? '').split('|');
     if (parts.length > 1 && parts[0] != 'call' && parts[1].isNotEmpty) {
-      _openChatFromPubkey(parts[1]);
+      _openChat(parts[1]);
     }
   }
 
@@ -323,6 +343,7 @@ class _AppInitializerState extends State<AppInitializer>
     _globalCallService = null;
     _globalSignalingService = null;
     _globalDbService = null;
+    _globalGroupService = null;
     navigatorKey.currentState?.popUntil((route) => route.isFirst);
     setState(() {
       _isLoading = true;
@@ -499,6 +520,7 @@ class _AppInitializerState extends State<AppInitializer>
       messageService.onGroupMessage = groupService.handleIncomingGroupMessage;
       messageService.onGroupAck = groupService.handleAck;
       messageService.onRetryGroupMessages = groupService.retryPending;
+      groupService.onGroupRead = _messageNotifier.chatRead;
       _groupService = groupService;
 
       // Campfires — ephemeral BLE-only rooms (fire_* packets, never stored)
@@ -666,6 +688,7 @@ class _AppInitializerState extends State<AppInitializer>
       _globalCallService = callService;
       _globalSignalingService = signalingService;
       _globalDbService = dbService;
+      _globalGroupService = groupService;
 
       // Show HomeScreen immediately — user sees the app right away
       if (mounted) setState(() => _isLoading = false);
@@ -673,7 +696,7 @@ class _AppInitializerState extends State<AppInitializer>
       _pendingChat = null;
       if (pendingChat != null) {
         WidgetsBinding.instance
-            .addPostFrameCallback((_) => _openChatFromPubkey(pendingChat));
+            .addPostFrameCallback((_) => _openChat(pendingChat));
       }
 
       // Run remaining startup tasks in background after UI is visible

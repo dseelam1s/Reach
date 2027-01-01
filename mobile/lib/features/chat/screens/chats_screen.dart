@@ -153,6 +153,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
           dbService: widget.dbService,
           groupService: widget.groupService!,
           myPubkey: widget.messageService.publicKey ?? '',
+          peerSettings: widget.messageService.peerSettings,
         ),
       ),
     ).then((_) => _loadGroups());
@@ -742,6 +743,12 @@ class _ChatsScreenState extends State<ChatsScreen> {
                                 const SizedBox(width: 6),
                                 const Icon(Icons.campaign_outlined,
                                     size: 14, color: AppColors.coral),
+                              ],
+                              if (widget.messageService.peerSettings
+                                  .isMuted(gid)) ...[
+                                const SizedBox(width: 6),
+                                const Icon(Icons.notifications_off_outlined,
+                                    size: 14, color: AppColors.textMuted),
                               ],
                               const Spacer(),
                               Text(

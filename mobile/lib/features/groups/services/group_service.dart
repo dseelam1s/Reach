@@ -31,6 +31,14 @@ class GroupService {
 
   final _controller = StreamController<String>.broadcast();
 
+  /// A group was opened and read — wired to MessageNotifier in main.dart.
+  void Function(String groupId)? onGroupRead;
+
+  Future<void> markRead(String groupId) async {
+    await _db.markGroupMessagesRead(groupId, _keyManager.publicKey ?? '');
+    onGroupRead?.call(groupId);
+  }
+
   /// Emits a groupId whenever that group has new content (for UI refresh).
   Stream<String> get groupUpdates => _controller.stream;
 

@@ -1,6 +1,7 @@
 import json
 from urllib.parse import parse_qs
 
+from asgiref.sync import sync_to_async
 from channels.db import database_sync_to_async
 from channels.generic.websocket import AsyncWebsocketConsumer
 from django.contrib.auth import get_user_model
@@ -11,8 +12,8 @@ from rest_framework_simplejwt.tokens import AccessToken
 
 from bitchat.models import BitChatIdentity, Group, Message, PendingCallOffer, PendingMessage
 from apps.push.apns import UnknownDevice, send_call_push
-from apps.push.firebase_utils import send_push
-from apps.safety.rules import is_blocked, wants_push
+from apps.push.firebase_utils import send_push, send_pushes
+from apps.safety.rules import is_blocked, muted_by, wants_push
 
 User = get_user_model()
 
@@ -196,6 +197,7 @@ class SignalingConsumer(AsyncWebsocketConsumer):
             await self._ack(message_id, 'failed')
             return
 
+        labels = {}  # who hears about it, and what they see as the sender
         for member_pub in members:
             if member_pub == self.pubkey:
                 continue
@@ -217,11 +219,35 @@ class SignalingConsumer(AsyncWebsocketConsumer):
             )
             # Store-and-forward for offline members: the plaintext wrapper
             # carries only the label; the body stays group-key encrypted.
-            await self._store_group_pending(member_pub, group_id, message_id,
-                                            payload, member_pub == admin_pub or visible or self.pubkey == admin_pub)
+            if await self._store_group_pending(
+                    member_pub, group_id, message_id, payload, reveal):
+                labels[member_pub] = payload['senderLabel']
 
-        # Only now: it is stored for every member.
-        await self._ack(message_id)
+        try:
+            # Only now: it is stored for every member.
+            await self._ack(message_id)
+        finally:
+            # A repeat won't notify anyone, so do it even if the sender left.
+            pushes = await self._group_pushes(group_id, group_name, labels)
+            if pushes:
+                # Off the thread all database work shares: this can take a while.
+                await sync_to_async(send_pushes, thread_sensitive=False)(pushes)
+
+    @database_sync_to_async
+    def _group_pushes(self, group_id, group_name, labels):
+        muted = muted_by(group_id)
+        return [
+            {
+                'token': token,
+                'title': group_name,
+                'body': f'{labels[pubkey] or "Someone"} sent a message',
+                # No sender: in a blind group members must not learn who it is.
+                'data': {'type': 'group', 'groupId': group_id},
+            }
+            for pubkey, token in BitChatIdentity.objects.filter(
+                pubkey__in=labels).values_list('pubkey', 'push_token_fcm')
+            if token and pubkey not in muted
+        ]
 
     @database_sync_to_async
     def _group_fanout_info(self, group_id, sender_pub):
@@ -239,7 +265,7 @@ class SignalingConsumer(AsyncWebsocketConsumer):
 
     @database_sync_to_async
     def _store_group_pending(self, member_pub, group_id, message_id, payload, reveal):
-        PendingMessage.objects.get_or_create(
+        _, created = PendingMessage.objects.get_or_create(
             message_id=f'{message_id}:{member_pub[:16]}',
             defaults={
                 'sender_pubkey': group_id,
@@ -256,6 +282,7 @@ class SignalingConsumer(AsyncWebsocketConsumer):
                 'message_type': 'group_dm',
             },
         )
+        return created
 
     # ── DB helpers ────────────────────────────────────────────────────────────
 
