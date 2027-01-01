@@ -19,6 +19,7 @@ import 'package:bitchat_messenger/core/server_service.dart';
 import 'package:bitchat_messenger/core/signaling_service.dart';
 import 'package:bitchat_messenger/features/chat/models/message.dart';
 import 'package:bitchat_messenger/features/chat/services/message_service.dart';
+import 'package:bitchat_messenger/features/contacts/models/contact.dart';
 import 'package:bitchat_messenger/features/mesh/services/bitchat_service.dart';
 
 // Exercises the real MessageService + DatabaseService. Only the edges are
@@ -154,6 +155,7 @@ void main() {
     mesh = _FakeMesh();
     socket = _FakeSocket();
     await (await db.database).delete('messages');
+    await (await db.database).delete('contacts');
     final keys = KeyManager();
     await keys.loadKeys(myKey, me);
     service = MessageService(
@@ -369,6 +371,114 @@ void main() {
         }
         expect(restSent, isEmpty);
         expect(await status('ok'), 'delivered');
+      });
+    });
+  });
+
+  group('reactions over WebSocket', () {
+    test('are sent in an envelope the peer routes and the server stores',
+        () async {
+      await withServer(() async {
+        service.setSignalingService(socket);
+        await start(internet: true);
+        await service.sendReaction(peer, 'target', '❤️');
+        final p = socket.sent.single;
+        expect(p['type'], 'dm');
+        expect(p['messageType'], 'reaction');
+        expect(jsonDecode(await openAsPeer(p['encryptedContent'] as String)),
+            {'__type': 'reaction', 'targetId': 'target', 'emoji': '❤️'});
+      });
+    });
+
+    for (final envelope in ['dm', 'reaction']) {
+      test('are stored when received as "$envelope"', () async {
+        await withServer(() async {
+          await start(internet: true);
+          await service.handleWebSocketPayload({
+            'type': envelope,
+            'messageId': 'r-$envelope',
+            'senderPubkey': peer,
+            'encryptedContent': await Nip44().encrypt(
+                peerKey,
+                me,
+                jsonEncode({
+                  '__type': 'reaction',
+                  'targetId': 'target',
+                  'emoji': '👍',
+                })),
+            'timestamp': ago(1),
+            'messageType': 'reaction',
+          });
+          final row = (await db.getMessage('r-$envelope'))!;
+          expect(row.type, 'reaction');
+          expect(row.replyToId, 'target');
+          expect(row.content, '👍');
+        });
+      });
+    }
+  });
+
+  test('a retried read receipt names the message that was read', () async {
+    await withServer(() async {
+      // Read while offline: the receipt is queued.
+      await start(internet: false);
+      await seed('read-me', from: peer, to: me);
+      await service.markAsRead(peer);
+      service.setSignalingService(socket);
+      await start(internet: true);
+
+      final receipt = socket.sent.singleWhere((p) => p['type'] == 'read_receipt');
+      expect(receipt['messageId'], 'read-me');
+      expect(receipt['recipientPubkey'], peer);
+      expect((await db.getPendingMessages(me)), isEmpty);
+    });
+  });
+
+  group('messages to an unresolved contact', () {
+    final shortId = Contact.shortIdFor(peer);
+    final placeholder = 'pending_$shortId';
+
+    test('stay queued, then move over and send on resolution', () async {
+      await withServer(() async {
+        await db.insertContact(Contact.pending(shortId: shortId, name: 'P'));
+        await seed('p1', to: placeholder, age: 600);
+        await seed('p2', to: placeholder, status: 'failed', age: 600);
+        await seed('other', to: 'pending_00000001');
+        await start(internet: true);
+        expect(await status('p1'), 'pending');
+        expect(restSent, isEmpty);
+
+        await db.resolvePendingContact(shortId, peer);
+        service.notifyContactResolved(peer);
+        await settle();
+
+        expect(restSent.map((m) => m['message_id']).toSet(), {'p1', 'p2'});
+        expect(restSent.every((m) => m['receiver_pubkey'] == peer), isTrue);
+        expect(await status('p1'), 'sent');
+        expect(await status('p2'), 'sent');
+        expect((await db.getMessages(me, peer)).length, 2);
+        expect(
+            (await db.getMessage('other'))!.receiverPubkey, 'pending_00000001');
+      });
+    });
+
+    test('written after resolution are still delivered', () async {
+      await withServer(() async {
+        await db.insertContact(Contact.pending(shortId: shortId));
+        await db.resolvePendingContact(shortId, peer);
+        await seed('late', to: placeholder);
+        await start(internet: true);
+        expect(restSent.single['receiver_pubkey'], peer);
+        expect(await status('late'), 'sent');
+      });
+    });
+
+    test('manual retry keeps them queued instead of failing', () async {
+      await withServer(() async {
+        await start(internet: true);
+        await seed('p3', to: placeholder, status: 'failed');
+        await service.retryMessage('p3');
+        expect(await status('p3'), 'pending');
       });
     });
   });

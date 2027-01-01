@@ -99,7 +99,7 @@ class SignalingService {
   // Message types routed to onMessageReceived (not call signals)
   static const _msgTypes = {
     'dm', 'delivery_receipt', 'read_receipt', 'typing', 'message_ack', 'image',
-    'group_dm',
+    'group_dm', 'reaction',
   };
 
   void _onMessage(dynamic raw) {

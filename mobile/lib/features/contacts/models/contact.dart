@@ -52,9 +52,12 @@ class Contact {
     return shortIdFor(pubkey);
   }
 
+  /// True for the placeholder address of a contact not yet resolved.
+  static bool isPlaceholder(String pubkey) => pubkey.startsWith('pending_');
+
   /// Compute shortId for any pubkey string.
   static String shortIdFor(String pubkey) {
-    if (pubkey.isEmpty || pubkey.startsWith('pending_')) return '00000000';
+    if (pubkey.isEmpty || isPlaceholder(pubkey)) return '00000000';
     // djb2 hash over UTF-8 bytes
     final bytes = utf8.encode(pubkey);
     int hash = 5381;

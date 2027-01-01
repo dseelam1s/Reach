@@ -47,6 +47,10 @@ class _ChatScreenState extends State<ChatScreen>
   List<Message> _messages = [];
   StreamSubscription? _messageSub;
   StreamSubscription? _rangeSub;
+  StreamSubscription? _resolvedSub;
+
+  // Starts as a placeholder when the contact isn't resolved yet.
+  late String _contactPubkey = widget.contactPubkey;
 
   // Presence Field: live range events shown inline in the conversation.
   bool _inRange = false;
@@ -84,9 +88,9 @@ class _ChatScreenState extends State<ChatScreen>
     _sendPulse = AnimationController(
         vsync: this, duration: const Duration(milliseconds: 1600))
       ..repeat();
-    _inRange = widget.messageService.nearbyUsers.contains(widget.contactPubkey);
+    _inRange = widget.messageService.nearbyUsers.contains(_contactPubkey);
     _rangeSub = widget.messageService.nearbyChangedStream.listen((set) {
-      final now = set.contains(widget.contactPubkey);
+      final now = set.contains(_contactPubkey);
       if (now != _inRange && mounted) {
         setState(() {
           _inRange = now;
@@ -97,11 +101,20 @@ class _ChatScreenState extends State<ChatScreen>
         });
       }
     });
+    _resolvedSub = widget.messageService.contactResolvedStream.listen((pubkey) {
+      if (!mounted ||
+          _contactPubkey != 'pending_${Contact.shortIdFor(pubkey)}') {
+        return;
+      }
+      setState(() => _contactPubkey = pubkey);
+      _syncContactProfile();
+      _loadMessages();
+    });
     _displayName = widget.contactName;
     _localPicPath = widget.contactProfilePictureLocalPath;
     _syncContactProfile();
     _loadMessages(initial: true);
-    widget.messageService.markAsRead(widget.contactPubkey);
+    widget.messageService.markAsRead(_contactPubkey);
 
     _scrollController.addListener(() {
       if (_scrollController.position.pixels <= 80 && !_isLoadingMore && _hasMore) {
@@ -130,16 +143,16 @@ class _ChatScreenState extends State<ChatScreen>
         if (!found) _loadMessages();
         return;
       }
-      if (message.senderPubkey == widget.contactPubkey ||
-          message.receiverPubkey == widget.contactPubkey) {
+      if (message.senderPubkey == _contactPubkey ||
+          message.receiverPubkey == _contactPubkey) {
         _loadMessages();
-        widget.messageService.markAsRead(widget.contactPubkey);
+        widget.messageService.markAsRead(_contactPubkey);
       }
     });
 
     _typingSub = widget.messageService.typingStream.listen((event) {
       final sender = event['senderPubkey'] as String?;
-      if (sender == widget.contactPubkey) {
+      if (sender == _contactPubkey) {
         _typingDismissTimer?.cancel();
         if (mounted) setState(() => _contactIsTyping = true);
         _typingDismissTimer = Timer(const Duration(seconds: 3), () {
@@ -154,7 +167,7 @@ class _ChatScreenState extends State<ChatScreen>
   void _syncContactProfile() {
     () async {
       final updated = await ProfileSyncService().syncContact(
-        widget.contactPubkey,
+        _contactPubkey,
         widget.messageService.dbService,
       );
       if (updated != null && mounted) {
@@ -172,16 +185,16 @@ class _ChatScreenState extends State<ChatScreen>
     if (_lastTypingSent == null ||
         now.difference(_lastTypingSent!).inMilliseconds > 2000) {
       _lastTypingSent = now;
-      widget.messageService.sendTypingIndicator(widget.contactPubkey);
+      widget.messageService.sendTypingIndicator(_contactPubkey);
     }
   }
 
   /// Conversation start: an identity card instead of a bare caption —
   /// who this is, their key, and the present connection context.
   Widget _buildConversationStart(String displayName, bool isDark) {
-    final shortId = Contact.shortIdFor(widget.contactPubkey);
+    final shortId = Contact.shortIdFor(_contactPubkey);
     final isNearby =
-        widget.messageService.nearbyUsers.contains(widget.contactPubkey);
+        widget.messageService.nearbyUsers.contains(_contactPubkey);
     return Padding(
       padding: const EdgeInsets.fromLTRB(24, 12, 24, 24),
       child: Column(
@@ -284,7 +297,7 @@ class _ChatScreenState extends State<ChatScreen>
     }
 
     final messages = await widget.messageService.getChatMessages(
-      widget.contactPubkey,
+      _contactPubkey,
       limit: _pageSize,
       offset: 0,
     );
@@ -315,7 +328,7 @@ class _ChatScreenState extends State<ChatScreen>
     setState(() => _isLoadingMore = true);
 
     final older = await widget.messageService.getChatMessages(
-      widget.contactPubkey,
+      _contactPubkey,
       limit: _pageSize,
       offset: _offset,
     );
@@ -368,7 +381,7 @@ class _ChatScreenState extends State<ChatScreen>
                 title: const Text('Voice call'),
                 onTap: () async {
                   Navigator.pop(ctx);
-                  final err = await cs.startCall(widget.contactPubkey, remoteName: widget.contactName);
+                  final err = await cs.startCall(_contactPubkey, remoteName: widget.contactName);
                   if (!mounted) return;
                   if (err != null) {
                     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(err)));
@@ -383,7 +396,7 @@ class _ChatScreenState extends State<ChatScreen>
                 onTap: () async {
                   Navigator.pop(ctx);
                   final err = await cs.startCall(
-                    widget.contactPubkey,
+                    _contactPubkey,
                     remoteName: widget.contactName,
                     isVideo: true,
                   );
@@ -424,7 +437,7 @@ class _ChatScreenState extends State<ChatScreen>
       maxHeight: hasInternet ? 1280 : 640,
     );
     if (picked == null) return;
-    await widget.messageService.sendImageMessage(File(picked.path), widget.contactPubkey);
+    await widget.messageService.sendImageMessage(File(picked.path), _contactPubkey);
   }
 
   Future<void> _startRecording() async {
@@ -451,7 +464,7 @@ class _ChatScreenState extends State<ChatScreen>
     if (mounted) setState(() => _isRecording = false);
     if (!send || path == null || secs < 1) return;
     await widget.messageService
-        .sendVoiceMessage(File(path), secs, widget.contactPubkey);
+        .sendVoiceMessage(File(path), secs, _contactPubkey);
   }
 
   void _sendMessage() async {
@@ -465,7 +478,7 @@ class _ChatScreenState extends State<ChatScreen>
     bool anySent = false;
     try {
       final messageId = await widget.messageService.sendMessage(
-        widget.contactPubkey,
+        _contactPubkey,
         text,
         replyToId: reply?.id,
         replySnippet: reply == null
@@ -477,7 +490,7 @@ class _ChatScreenState extends State<ChatScreen>
                     : reply.content),
       );
       if (messageId != null) {
-        final msgs = await widget.messageService.getChatMessages(widget.contactPubkey, limit: 10);
+        final msgs = await widget.messageService.getChatMessages(_contactPubkey, limit: 10);
         final msg = msgs.where((m) => m.id == messageId).firstOrNull;
         anySent = msg == null || msg.status != 'pending';
       }
@@ -569,6 +582,7 @@ class _ChatScreenState extends State<ChatScreen>
     _textController.dispose();
     _scrollController.dispose();
     _rangeSub?.cancel();
+    _resolvedSub?.cancel();
     _sendPulse.dispose();
     _recordTimer?.cancel();
     _recorder.dispose();
@@ -579,13 +593,13 @@ class _ChatScreenState extends State<ChatScreen>
   Widget build(BuildContext context) {
     final displayName = (_displayName?.isNotEmpty == true)
         ? _displayName!
-        : widget.contactPubkey.length >= 8
-            ? '${widget.contactPubkey.substring(0, 8)}...'
-            : widget.contactPubkey.isNotEmpty
-                ? widget.contactPubkey
+        : _contactPubkey.length >= 8
+            ? '${_contactPubkey.substring(0, 8)}...'
+            : _contactPubkey.isNotEmpty
+                ? _contactPubkey
                 : '?';
 
-    final isNearby = widget.messageService.nearbyUsers.contains(widget.contactPubkey);
+    final isNearby = widget.messageService.nearbyUsers.contains(_contactPubkey);
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
     final cs = theme.colorScheme;
@@ -739,7 +753,7 @@ class _ChatScreenState extends State<ChatScreen>
                   ),
                 );
                 if (confirm == true && mounted) {
-                  await widget.messageService.deleteConversation(widget.contactPubkey);
+                  await widget.messageService.deleteConversation(_contactPubkey);
                   if (mounted) Navigator.pop(context);
                 }
               }
@@ -792,7 +806,7 @@ class _ChatScreenState extends State<ChatScreen>
                             GestureDetector(
                               onTap: () {
                                 widget.messageService.sendMessage(
-                                    widget.contactPubkey, '👋');
+                                    _contactPubkey, '👋');
                               },
                               child: Container(
                                 padding: const EdgeInsets.symmetric(
@@ -884,7 +898,7 @@ class _ChatScreenState extends State<ChatScreen>
                                 reactions:
                                     _reactionsByTarget[msg.id] ?? const [],
                                 onReact: (emoji) => widget.messageService
-                                    .sendReaction(widget.contactPubkey,
+                                    .sendReaction(_contactPubkey,
                                         msg.id, emoji),
                                 onReply: () =>
                                     setState(() => _replyingTo = msg),
@@ -896,7 +910,7 @@ class _ChatScreenState extends State<ChatScreen>
                                 onDeleteForEveryone: () async {
                                   await widget.messageService
                                       .deleteMessageForEveryone(
-                                          widget.contactPubkey, msg.id);
+                                          _contactPubkey, msg.id);
                                   _loadMessages();
                                 },
                               ),
@@ -1088,7 +1102,7 @@ class _ChatScreenState extends State<ChatScreen>
                           final hasText = val.text.isNotEmpty;
                           final airPath = !widget.messageService.hasInternet &&
                               widget.messageService.nearbyUsers
-                                  .contains(widget.contactPubkey);
+                                  .contains(_contactPubkey);
                           return GestureDetector(
                             onTap: hasText ? _sendMessage : null,
                             child: AnimatedOpacity(
@@ -1152,7 +1166,7 @@ class _ChatScreenState extends State<ChatScreen>
                   _DeliveryStatus(
                     hasInternet: widget.messageService.hasInternet,
                     isNearby:
-                        widget.messageService.nearbyUsers.contains(widget.contactPubkey),
+                        widget.messageService.nearbyUsers.contains(_contactPubkey),
                   ),
                 ],
               ),

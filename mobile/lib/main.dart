@@ -550,10 +550,7 @@ class _AppInitializerState extends State<AppInitializer>
 
       // Contact resolver — auto-resolves pending contacts via server or BLE
       final contactResolver = ContactResolverService(dbService: dbService);
-      contactResolver.onContactResolved = (pubkey) {
-        // Trigger immediate retry of any queued messages for the resolved contact
-        messageService.retryPendingMessages();
-      };
+      contactResolver.onContactResolved = messageService.notifyContactResolved;
       _contactResolver = contactResolver;
 
       // Let screens trigger resolution on demand (e.g. right after saving a

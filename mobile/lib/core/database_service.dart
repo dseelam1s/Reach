@@ -702,16 +702,27 @@ class DatabaseService {
         conflictAlgorithm: ConflictAlgorithm.replace,
       );
 
-      // Migrate any queued messages stored under the placeholder pubkey
-      await txn.rawUpdate(
-        'UPDATE messages SET receiverPubkey = ?, status = ? WHERE receiverPubkey = ? AND status = ?',
-        [realPubkey, 'pending', placeholderPubkey, 'queued'],
-      );
+      await _movePlaceholderMessages(txn);
 
       // Remove the placeholder contact
       await txn.delete('contacts',
           where: 'pubkey = ?', whereArgs: [placeholderPubkey]);
     });
+  }
+
+  /// Moves messages still addressed to a `pending_<shortId>` placeholder whose
+  /// contact has since been resolved, and puts the unsent ones in the queue.
+  Future<void> movePlaceholderMessages() async =>
+      _movePlaceholderMessages(await database);
+
+  Future<void> _movePlaceholderMessages(DatabaseExecutor db) async {
+    const realPubkey = "SELECT c.pubkey FROM contacts c WHERE c.isPending = 0 "
+        "AND 'pending_' || c.savedShortId = messages.receiverPubkey";
+    await db.rawUpdate(
+      "UPDATE messages SET receiverPubkey = ($realPubkey LIMIT 1), "
+      "status = CASE WHEN status = 'failed' THEN 'pending' ELSE status END "
+      "WHERE EXISTS ($realPubkey)",
+    );
   }
 
   Future<void> deleteMessagesForContact(String myPubkey, String contactPubkey) async {

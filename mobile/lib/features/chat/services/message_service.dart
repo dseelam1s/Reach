@@ -86,6 +86,20 @@ class MessageService {
 
   Stream<Message> get messageStream => _messageController.stream;
 
+  final _contactResolvedController = StreamController<String>.broadcast();
+
+  /// Emits the real pubkey when a contact saved by Short ID is resolved, so an
+  /// open chat can switch over from the placeholder address.
+  Stream<String> get contactResolvedStream => _contactResolvedController.stream;
+
+  /// Called once a pending contact is resolved: refresh the UI and send
+  /// whatever was written to them in the meantime.
+  void notifyContactResolved(String pubkey) {
+    _contactResolvedController.add(pubkey);
+    notifyMessagesChanged();
+    _retryPendingMessages();
+  }
+
   /// Poke stream listeners to reload from the DB without a real message —
   /// used after a bulk change like a message-history restore.
   void notifyMessagesChanged() {
@@ -253,7 +267,8 @@ class MessageService {
     }
 
     // ── Incoming DM ──────────────────────────────────────────────────────────
-    if (type == 'dm') {
+    // Older app versions send reactions with their own envelope type.
+    if (type == 'dm' || type == 'reaction') {
       final messageId      = payload['messageId'] as String?;
       final senderPubkey   = payload['senderPubkey'] as String?;
       final encryptedContent = payload['encryptedContent'] as String?;
@@ -879,12 +894,17 @@ class MessageService {
       if (_signalingService?.isConnected == true) {
         final sent = _signalingService!.send({
           // Chat messages travel in a 'dm' envelope with the real type in
-          // messageType. The server silently drops an unknown 'text' type.
-          'type': const {'text', 'image', 'voice_note'}.contains(message.type)
+          // messageType: the server drops an unknown 'text' type and doesn't
+          // store 'reaction', so it would be lost if the peer is offline.
+          'type': const {'text', 'image', 'voice_note', 'reaction'}
+                  .contains(message.type)
               ? 'dm'
               : message.type,
           'recipientPubkey':  message.receiverPubkey,
-          'messageId':        message.id,
+          // A receipt must name the message that was read, not itself.
+          'messageId': message.type == 'read_receipt'
+              ? jsonDecode(message.content)['originalMessageId']
+              : message.id,
           'encryptedContent': encrypted.content,
           'timestamp':        message.timestamp,
           'senderName':       _keyManager.username ?? '',
@@ -1371,6 +1391,11 @@ class MessageService {
     final myPubkey = _keyManager.publicKey;
     if (myPubkey == null) return;
     final pending = await _dbService.getPendingMessages(myPubkey);
+    // Catches messages written in the moment the contact was being resolved,
+    // and ones stranded by app versions that never moved them.
+    if (pending.any((m) => Contact.isPlaceholder(m.receiverPubkey))) {
+      await _dbService.movePlaceholderMessages();
+    }
     for (final message in pending) {
       await _retryMessage(message.id);
     }
@@ -1390,7 +1415,11 @@ class MessageService {
 
     // Online but still unsent: show the failure again instead of leaving the
     // bubble on "Sending…". The retry timer keeps trying either way.
-    if (!_hasInternet || _inFlight.contains(messageId)) return;
+    if (!_hasInternet ||
+        _inFlight.contains(messageId) ||
+        Contact.isPlaceholder(message.receiverPubkey)) {
+      return;
+    }
     final after = await _dbService.getMessage(messageId);
     if (after?.status == 'pending') await _setStatus(after!, 'failed');
   }
@@ -1407,6 +1436,8 @@ class MessageService {
           message.content == '🚫 Message deleted') {
         return;
       }
+      // No key to encrypt to yet — stays queued until the contact resolves.
+      if (Contact.isPlaceholder(message.receiverPubkey)) return;
 
       // Local media has to be uploaded/chunked — never send the path itself.
       if (message.type == 'image' && _isLocalMedia(message)) {
@@ -1639,5 +1670,6 @@ class MessageService {
     _retryTimer?.cancel();
     _bitchatService.dispose();
     _messageController.close();
+    _contactResolvedController.close();
   }
 }

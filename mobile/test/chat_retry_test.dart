@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -5,11 +7,17 @@ import 'package:bitchat_messenger/core/database_service.dart';
 import 'package:bitchat_messenger/features/chat/models/message.dart';
 import 'package:bitchat_messenger/features/chat/screens/chat_screen.dart';
 import 'package:bitchat_messenger/features/chat/services/message_service.dart';
+import 'package:bitchat_messenger/features/contacts/models/contact.dart';
 
 class _FakeMessages implements MessageService {
   _FakeMessages(this.messages);
   final List<Message> messages;
   final retried = <String>[];
+  final loadedChats = <String>[];
+  final resolved = StreamController<String>.broadcast();
+
+  @override
+  Stream<String> get contactResolvedStream => resolved.stream;
 
   @override
   String? get publicKey => 'me';
@@ -31,8 +39,11 @@ class _FakeMessages implements MessageService {
   late final Stream<bool> internetStream = const Stream.empty();
   @override
   Future<List<Message>> getChatMessages(String contactPubkey,
-          {int limit = 50, int offset = 0}) async =>
-      messages;
+      {int limit = 50, int offset = 0}) async {
+    loadedChats.add(contactPubkey);
+    return messages;
+  }
+
   @override
   Future<void> markAsRead(String contactPubkey) async {}
   @override
@@ -80,6 +91,29 @@ void main() {
     await tester.pump();
     await tester.tap(retry);
     expect(service.retried, ['broken']);
+
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('an open chat follows its contact when it is resolved',
+      (tester) async {
+    final service = _FakeMessages([msg('hello', 'pending')]);
+    await tester.pumpWidget(MaterialApp(
+      home: ChatScreen(
+        messageService: service,
+        contactPubkey: 'pending_${Contact.shortIdFor(peer)}',
+        contactName: 'Peer',
+      ),
+    ));
+    await tester.pump(const Duration(milliseconds: 500));
+
+    service.resolved.add('b' * 64); // someone else
+    await tester.pump();
+    expect(service.loadedChats, isNot(contains('b' * 64)));
+
+    service.resolved.add(peer);
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(service.loadedChats.last, peer);
 
     await tester.pumpWidget(const SizedBox());
   });
