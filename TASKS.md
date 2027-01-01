@@ -1,0 +1,57 @@
+# Reach task queue
+
+How this works: when Durgareddy says **"continue"**, do the next unchecked
+task below, fully, then mark it `[x]` here, commit + push to
+`fix/p0-completion`, and report short. One task at a time. Stop and ask
+if a decision is needed.
+
+## Rules for every task
+
+- Branch: `fix/p0-completion` only. Merge to `main` only after real-phone
+  test + Durgareddy's approval. No separate branches, no PRs.
+- Reach is owned by Durgareddy's brother Venkateswara Reddy in India;
+  Durgareddy only helps. Never create store/production accounts in
+  Durgareddy's name. Never commit secrets (Firebase configs, keystore,
+  passwords, tokens).
+- Quality bar: WhatsApp-level user experience and working reliability.
+  Honest states — never show "Sent"/"Online" when it is not true.
+- Add/adjust tests for each fix. Run `flutter analyze` (0 errors) and
+  `flutter test`; backend tests too when backend changes.
+- Short report after each task: what changed, test counts, commit hash,
+  anything found-not-fixed. No long reports.
+- Backend (free, testing): https://reach-backend-1b66.onrender.com
+  (Singapore, this branch, free DB expires Jan 31, 2027; Durgareddy's card
+  is verification only — replace with brother's before any paid upgrade).
+  Support email: reach.support9533@gmail.com.
+
+## Done
+
+- [x] Message queue bugs (unread re-sent to self, offline voice retry
+  sending local file path, dead manual retry) + lost texts marked "Sent"
+- [x] Reactions dropped over live connection; retried read receipts wrong
+  message ID; messages to unresolved contact not moving over
+- [x] Offline receipts not saved on server; offline reactions not retried
+- [x] Block / report / mute
+- [x] Account deletion (78 app + 17 backend tests passing at that point)
+- [x] Delete-for-everyone offline retry
+- [x] Backup password strength + unauthenticated backup blob fetch fix
+
+## Next, in order
+
+- [ ] Onboarding backup prompt (ask user to create backup during/after
+  onboarding, skippable, honest wording)
+- [ ] Permission-denial recovery: if Bluetooth/notifications denied, show
+  clear in-app explanation + button opening system Settings; mesh/Radar
+  must not die silently
+- [ ] Mesh message notifications: notify when a message arrives over
+  Bluetooth mesh while app is backgrounded
+- [ ] Honest Sent / Online / visibility states everywhere (audit all
+  status labels against real delivery/presence)
+- [ ] iOS push + call code prep (APNs entitlements/config placeholders,
+  CallKit/PushKit wiring ready for brother's Apple account; no secrets)
+- [ ] Update app server URL constants to new Render host
+  (https://reach-backend-1b66.onrender.com + wss signaling)
+- [ ] Sync main's iOS pbxproj MultipeerService.swift target fix into
+  this branch
+- [ ] Real-phone test fixes: whatever the two-iPhone mesh test finds
+  (Durgareddy will paste results)
