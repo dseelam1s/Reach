@@ -80,6 +80,11 @@ class MessageService {
   /// wired to GroupService.handleInvite in main.dart.
   void Function(Map<String, dynamic> invite)? onGroupInviteData;
 
+  /// A message for me arrived over Bluetooth, from someone who isn't muted.
+  /// Wired to MessageNotifier in main.dart, as is [onChatRead].
+  void Function(Message message)? onMeshMessage;
+  void Function(String contactPubkey)? onChatRead;
+
   /// Call signal callbacks — wired to CallService in main.dart
   void Function(String callId, String callerPubkey, String? callerName, String sdp, String sdpType, bool isVideo)? onCallOffer;
   void Function(String callId, String sdp, String sdpType)? onCallAnswer;
@@ -1286,6 +1291,7 @@ class MessageService {
 
     await _dbService.insertMessage(storedMessage);
     _messageController.add(storedMessage);
+    _announceMeshMessage(storedMessage);
 
     // If this message carries the sender's display name and our DB entry for them
     // has no name yet, persist it now so the chats list and chat header show it
@@ -1299,6 +1305,19 @@ class MessageService {
     // their profile from server so they show with a name instead of a raw pubkey.
     _resolveUnknownSender(decrypted.senderPubkey);
 
+  }
+
+  void _announceMeshMessage(Message m) {
+    if (m.transport != 'bitchat' ||
+        m.receiverPubkey != _keyManager.publicKey ||
+        m.senderPubkey == _keyManager.publicKey ||
+        m.meshEncrypted || // couldn't be decrypted
+        m.content == Message.deletedText ||
+        !const {'text', 'image', 'voice_note'}.contains(m.type) ||
+        peerSettings.isMuted(m.senderPubkey)) {
+      return;
+    }
+    onMeshMessage?.call(m);
   }
 
   /// Decode a BLE-received image (base64img: prefix), save bytes to disk, and
@@ -1335,6 +1354,7 @@ class MessageService {
       final stored = message.copyWith(content: 'local:$path', meshEncrypted: false);
       await _dbService.insertMessage(stored);
       _messageController.add(stored);
+      _announceMeshMessage(stored);
       if (stored.senderName?.isNotEmpty == true) {
         await _dbService.updateContactNameIfEmpty(stored.senderPubkey, stored.senderName!);
       }
@@ -1655,6 +1675,7 @@ class MessageService {
   }
 
   Future<void> markAsRead(String contactPubkey) async {
+    onChatRead?.call(contactPubkey);
     if (_keyManager.publicKey == null) return;
     // Get unread messages received FROM this contact before marking them read
     final unread = await _dbService.getUnreadMessagesFrom(contactPubkey, _keyManager.publicKey!);

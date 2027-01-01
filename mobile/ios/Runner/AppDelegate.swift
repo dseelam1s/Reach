@@ -1,5 +1,6 @@
 import Flutter
 import UIKit
+import UserNotifications
 
 @main
 @objc class AppDelegate: FlutterAppDelegate {
@@ -12,6 +13,8 @@ import UIKit
         _ application: UIApplication,
         didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
     ) -> Bool {
+        // Lets the app hear about taps on its own notifications.
+        UNUserNotificationCenter.current().delegate = self
         GeneratedPluginRegistrant.register(with: self)
 
         guard let controller = window?.rootViewController as? FlutterViewController else {

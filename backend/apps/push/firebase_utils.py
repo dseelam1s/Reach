@@ -49,10 +49,16 @@ def send_push(token: str, title: str, body: str, data: dict = None,
     try:
         # FCM data values must be strings
         str_data = {k: str(v) for k, v in (data or {}).items()}
+        # One notification per chat. The app uses the same tag for messages
+        # that arrive over Bluetooth, so the same message isn't listed twice.
+        sender = str_data.get('senderPubkey')
+        chat = None
+        if sender and not data_only:
+            chat = messaging.AndroidNotification(tag=f'chat_{sender}')
         message = messaging.Message(
             notification=None if data_only else messaging.Notification(title=title, body=body),
             data=str_data if str_data else None,
-            android=messaging.AndroidConfig(priority='high'),
+            android=messaging.AndroidConfig(priority='high', notification=chat),
             apns=messaging.APNSConfig(
                 payload=messaging.APNSPayload(
                     aps=messaging.Aps(sound='default')

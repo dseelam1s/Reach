@@ -641,6 +641,74 @@ void main() {
     });
   });
 
+  group('Bluetooth message announcements', () {
+    late List<Message> announced;
+    setUp(() => announced = []);
+
+    Future<void> arrive(String id,
+        {String content = 'hi',
+        String type = 'text',
+        String? to,
+        String transport = 'bitchat',
+        bool garbled = false}) async {
+      mesh.incoming.add(Message(
+        id: id,
+        senderPubkey: peer,
+        receiverPubkey: to ?? me,
+        content: garbled
+            ? 'not a cipher'
+            : await Nip44().encrypt(peerKey, to ?? me, content),
+        type: type,
+        timestamp: ago(1),
+        status: 'delivered',
+        transport: transport,
+        meshEncrypted: true,
+      ));
+      await settle();
+    }
+
+    Future<void> ready() async {
+      await start(internet: false);
+      service.onMeshMessage = announced.add;
+    }
+
+    test('a message for me is announced once', () async {
+      await ready();
+      await arrive('a1');
+      await arrive('a1');
+      await arrive('a2',
+          content: jsonEncode({'__type': 'text_v2', 'body': 'reply'}));
+      expect(announced.map((m) => m.id), ['a1', 'a2']);
+      expect(announced.last.content, 'reply');
+    });
+
+    test('nothing else is', () async {
+      await ready();
+      await arrive('other', to: 'f' * 64);
+      await arrive('garbled', garbled: true);
+      await arrive('server', transport: 'server'); // has its own push
+      await arrive('reaction',
+          content: jsonEncode(
+              {'__type': 'reaction', 'targetId': 'x', 'emoji': '👍'}));
+      await arrive('receipt',
+          type: 'read_receipt',
+          content: jsonEncode(
+              {'type': 'read_receipt', 'originalMessageId': 'x'}));
+      expect(announced, isEmpty);
+    });
+
+    test('muted and blocked people stay quiet', () async {
+      await ready();
+      await service.peerSettings.setMutedUntil(peer, ago(-3600));
+      await arrive('muted');
+      expect(await db.getMessage('muted'), isNotNull);
+      await service.peerSettings.setMutedUntil(peer, 0);
+      await service.peerSettings.setBlocked(peer, true);
+      await arrive('blocked');
+      expect(announced, isEmpty);
+    });
+  });
+
   group('delete for everyone', () {
     Future<void> receive(String id, Object content, {String type = 'text'}) async =>
         service.handleWebSocketPayload({

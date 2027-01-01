@@ -60,7 +60,9 @@ class _FakeMessages implements MessageService {
   @override
   bool get hasNearbyDevices => false;
   @override
-  Stream<Message> get messageStream => const Stream.empty();
+  Stream<Message> get messageStream => incoming.stream;
+  final incoming = StreamController<Message>.broadcast();
+  int timesRead = 0;
   @override
   Stream<Set<String>> get nearbyChangedStream => const Stream.empty();
   @override
@@ -75,7 +77,7 @@ class _FakeMessages implements MessageService {
   }
 
   @override
-  Future<void> markAsRead(String contactPubkey) async {}
+  Future<void> markAsRead(String contactPubkey) async => timesRead++;
   @override
   Future<void> retryMessage(String messageId) async => retried.add(messageId);
 
@@ -95,6 +97,38 @@ void main() {
         timestamp: 1700000000,
         status: status,
       );
+
+  testWidgets('an open chat is not marked read while the phone is locked',
+      (tester) async {
+    final service = _FakeMessages([]);
+    await tester.pumpWidget(MaterialApp(
+      home: ChatScreen(messageService: service, contactPubkey: peer),
+    ));
+    await tester.pump();
+    expect(ChatScreen.isOpen(peer), isTrue);
+    expect(service.timesRead, 1);
+
+    void go(List<AppLifecycleState> states) =>
+        states.forEach(tester.binding.handleAppLifecycleStateChanged);
+    go([
+      AppLifecycleState.inactive, AppLifecycleState.hidden, //
+      AppLifecycleState.paused,
+    ]);
+    service.incoming.add(msg('new', 'delivered', from: peer));
+    await tester.pump();
+    expect(service.timesRead, 1);
+
+    go([
+      AppLifecycleState.hidden, AppLifecycleState.inactive, //
+      AppLifecycleState.resumed,
+    ]);
+    await tester.pump();
+    expect(service.timesRead, 2);
+
+    await tester.pumpWidget(const SizedBox());
+    expect(ChatScreen.isOpen(peer), isFalse);
+    await tester.pump(const Duration(seconds: 1));
+  });
 
   testWidgets('tapping a failed message retries exactly that message',
       (tester) async {

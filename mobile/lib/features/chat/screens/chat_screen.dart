@@ -7,6 +7,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:bitchat_messenger/core/message_notifier.dart';
 import 'package:bitchat_messenger/core/theme.dart';
 import 'package:bitchat_messenger/core/widgets/permission_ui.dart';
 import 'package:bitchat_messenger/features/chat/models/message.dart';
@@ -37,6 +38,12 @@ class ChatScreen extends StatefulWidget {
     required this.messageService,
     this.callService,
   });
+
+  static final _open = <_ChatScreenState>[];
+
+  /// Whether the most recently opened chat is the one with [pubkey].
+  static bool isOpen(String pubkey) =>
+      _open.isNotEmpty && _open.last._contactPubkey == pubkey;
 
   @override
   State<ChatScreen> createState() => _ChatScreenState();
@@ -84,9 +91,27 @@ class _ChatScreenState extends State<ChatScreen>
   DateTime? _lastTypingSent;
   StreamSubscription? _typingSub;
 
+  late final AppLifecycleListener _lifecycle;
+  bool _readOnReturn = false;
+
+  /// Marks the chat read, which also tells the other side. If the phone is
+  /// locked or another app is open, that waits until the user is back.
+  void _markRead() {
+    if (appIsInBackground) {
+      _readOnReturn = true;
+    } else {
+      _readOnReturn = false;
+      widget.messageService.markAsRead(_contactPubkey);
+    }
+  }
+
   @override
   void initState() {
     super.initState();
+    ChatScreen._open.add(this);
+    _lifecycle = AppLifecycleListener(onResume: () {
+      if (_readOnReturn) _markRead();
+    });
     _sendPulse = AnimationController(
         vsync: this, duration: const Duration(milliseconds: 1600))
       ..repeat();
@@ -117,7 +142,7 @@ class _ChatScreenState extends State<ChatScreen>
     _localPicPath = widget.contactProfilePictureLocalPath;
     _syncContactProfile();
     _loadMessages(initial: true);
-    widget.messageService.markAsRead(_contactPubkey);
+    _markRead();
 
     _scrollController.addListener(() {
       if (_scrollController.position.pixels <= 80 && !_isLoadingMore && _hasMore) {
@@ -149,7 +174,7 @@ class _ChatScreenState extends State<ChatScreen>
       if (message.senderPubkey == _contactPubkey ||
           message.receiverPubkey == _contactPubkey) {
         _loadMessages();
-        widget.messageService.markAsRead(_contactPubkey);
+        _markRead();
       }
     });
 
@@ -604,6 +629,8 @@ class _ChatScreenState extends State<ChatScreen>
 
   @override
   void dispose() {
+    ChatScreen._open.remove(this);
+    _lifecycle.dispose();
     _messageSub?.cancel();
     _typingSub?.cancel();
     _typingDismissTimer?.cancel();

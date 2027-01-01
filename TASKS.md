@@ -40,17 +40,20 @@ if a decision is needed.
 - [x] Onboarding backup prompt (skippable step + reminder in chat list)
 - [x] Permission-denial recovery (Bluetooth, location, notifications,
   microphone, camera, photos)
+- [x] Mesh message notifications while the app is in the background
 
 ## Next, in order
 
-- [ ] Mesh message notifications: notify when a message arrives over
-  Bluetooth mesh while app is backgrounded
 - [ ] Honest Sent / Online / visibility states everywhere (audit all
   status labels against real delivery/presence). Found: "Visible to
   others" off still advertises over Bluetooth LE (only Nearby Connections
   stops), and the choice is forgotten on restart
 - [ ] iOS push + call code prep (APNs entitlements/config placeholders,
-  CallKit/PushKit wiring ready for brother's Apple account; no secrets)
+  CallKit/PushKit wiring ready for brother's Apple account; no secrets).
+  Found: on iPhone a message that arrives by both Bluetooth and push is
+  announced twice (Android merges them)
+- [ ] Android's permanent mesh notification still says "BitChat"; rename
+  it to Reach
 - [ ] Update app server URL constants to new Render host
   (https://reach-backend-1b66.onrender.com + wss signaling)
 - [ ] Real-phone test fixes: whatever the two-iPhone mesh test finds

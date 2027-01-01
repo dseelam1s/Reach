@@ -12,6 +12,7 @@ import 'package:flutter/services.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:bitchat_messenger/core/account_wipe.dart';
 import 'package:bitchat_messenger/core/key_manager.dart';
+import 'package:bitchat_messenger/core/message_notifier.dart';
 import 'package:bitchat_messenger/core/theme.dart';
 import 'package:bitchat_messenger/core/theme_notifier.dart';
 import 'package:bitchat_messenger/core/widgets/permission_ui.dart';
@@ -45,6 +46,9 @@ DatabaseService? _globalDbService;
 CallService? _globalCallService;
 SignalingService? _globalSignalingService;
 
+/// Chat to open once the services are ready (app launched from a notification).
+String? _pendingChat;
+
 /// Show the native ringing UI for an incoming call push.
 /// Used by both the background handler and the foreground listener — a
 /// data-only push renders nothing by itself in the foreground.
@@ -75,7 +79,11 @@ Future<void> _showCallkitRinging(String? callerName) async {
 /// Looks up the contact in the DB and opens ChatScreen.
 void _openChatFromPubkey(String senderPubkey) async {
   final messageService = _globalMessageService;
-  if (messageService == null) return;
+  if (messageService == null) {
+    _pendingChat = senderPubkey;
+    return;
+  }
+  if (ChatScreen.isOpen(senderPubkey)) return; // already looking at it
 
   String? contactName;
   final dbService = _globalDbService;
@@ -119,16 +127,44 @@ Future<void> _firebaseBackgroundHandler(RemoteMessage message) async {
 
 // Used for foreground notifications
 final _localNotifications = FlutterLocalNotificationsPlugin();
-const _androidChannel = AndroidNotificationChannel(
-  'bitchat_messages',
-  'Reach Notifications',
-  description: 'Messages and incoming calls',
-  importance: Importance.high,
-  playSound: true,
-);
+const _androidChannel = MessageNotifier.channel;
+final _messageNotifier = MessageNotifier(_localNotifications);
+
+/// Separate from Firebase: Bluetooth messages need notifications even in a
+/// build, or on a phone, without push.
+Future<void> _setUpLocalNotifications() async {
+  void onTap(String? payload) {
+    // "type|senderPubkey"
+    final parts = (payload ?? '').split('|');
+    if (parts.length > 1 && parts[0] != 'call' && parts[1].isNotEmpty) {
+      _openChatFromPubkey(parts[1]);
+    }
+  }
+
+  try {
+    await _localNotifications.initialize(
+      const InitializationSettings(
+        android: AndroidInitializationSettings('@mipmap/ic_launcher'),
+        iOS: DarwinInitializationSettings(),
+      ),
+      onDidReceiveNotificationResponse: (details) => onTap(details.payload),
+    );
+    await _localNotifications
+        .resolvePlatformSpecificImplementation<
+            AndroidFlutterLocalNotificationsPlugin>()
+        ?.createNotificationChannel(_androidChannel);
+    final launch = await _localNotifications.getNotificationAppLaunchDetails();
+    if (launch?.didNotificationLaunchApp == true) {
+      onTap(launch!.notificationResponse?.payload);
+    }
+  } catch (e) {
+    debugPrint('[NOTIFY] local notifications unavailable: $e');
+  }
+}
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await _setUpLocalNotifications();
   // Initialize Firebase — required for push notifications.
   // If google-services.json is not yet added, this will throw and be caught.
   try {
@@ -145,30 +181,6 @@ void main() async {
       sound: true,
       badge: true,
     );
-
-    // Set up local notifications for foreground display
-    await _localNotifications.initialize(
-      const InitializationSettings(
-        android: AndroidInitializationSettings('@mipmap/ic_launcher'),
-        iOS: DarwinInitializationSettings(),
-      ),
-      onDidReceiveNotificationResponse: (details) {
-        // Tap on foreground local notification — payload is "type|senderPubkey"
-        final payload = details.payload;
-        if (payload != null && payload.isNotEmpty) {
-          final parts = payload.split('|');
-          final notifType = parts.length > 1 ? parts[0] : null;
-          final pubkey = parts.length > 1 ? parts[1] : parts[0];
-          if (notifType != 'call' && pubkey.isNotEmpty) {
-            _openChatFromPubkey(pubkey);
-          }
-        }
-      },
-    );
-    await _localNotifications
-        .resolvePlatformSpecificImplementation<
-            AndroidFlutterLocalNotificationsPlugin>()
-        ?.createNotificationChannel(_androidChannel);
 
     // Foreground FCM: only show call notifications — message notifications
     // are suppressed because the WebSocket already delivers them in real-time.
@@ -326,6 +338,7 @@ class _AppInitializerState extends State<AppInitializer>
   /// start over at the welcome screen.
   Future<void> _onAccountDeleted() async {
     await AccountWipe.markPending(); // finished on next launch if we're killed
+    _pendingChat = null;
     _globalMessageService = null;
     _globalCallService = null;
     _globalSignalingService = null;
@@ -482,6 +495,12 @@ class _AppInitializerState extends State<AppInitializer>
       }
       callService.setMyName(keyManager.username);
       _callService = callService;
+      messageService.onMeshMessage = (message) async {
+        final contact = await dbService.getContactByPubkey(message.senderPubkey);
+        await _messageNotifier.messageArrived(message,
+            senderName: contact?.name);
+      };
+      messageService.onChatRead = _messageNotifier.chatRead;
       callService.isBlocked = messageService.peerSettings.isBlocked;
       callService.ensureMediaAccess = ({required bool video}) async {
         final context = navigatorKey.currentContext;
@@ -698,6 +717,12 @@ class _AppInitializerState extends State<AppInitializer>
 
       // Show HomeScreen immediately — user sees the app right away
       if (mounted) setState(() => _isLoading = false);
+      final pendingChat = _pendingChat;
+      _pendingChat = null;
+      if (pendingChat != null) {
+        WidgetsBinding.instance
+            .addPostFrameCallback((_) => _openChatFromPubkey(pendingChat));
+      }
 
       // Run remaining startup tasks in background after UI is visible
       contactResolver.start(
