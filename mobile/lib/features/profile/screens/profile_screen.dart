@@ -619,6 +619,7 @@ class _SettingsScreen extends StatefulWidget {
 class _SettingsScreenState extends State<_SettingsScreen> {
   bool _backupActive = false;
   bool _needsNewBackup = false;
+  String? _lastMessageBackup;
 
   @override
   void initState() {
@@ -629,6 +630,17 @@ class _SettingsScreenState extends State<_SettingsScreen> {
     BackupService().isBackupActive().then((v) {
       if (mounted) setState(() => _backupActive = v);
     });
+    _loadLastMessageBackup();
+  }
+
+  Future<void> _loadLastMessageBackup() async {
+    final at = await MessageBackupService().lastBackup();
+    if (!mounted) return;
+    String two(int n) => n.toString().padLeft(2, '0');
+    setState(() => _lastMessageBackup = at == null
+        ? 'Not backed up yet'
+        : 'Last backup: ${at.year}-${two(at.month)}-${two(at.day)} '
+            '${two(at.hour)}:${two(at.minute)}');
   }
 
   void _showPublicKeyDialog() {
@@ -696,7 +708,7 @@ class _SettingsScreenState extends State<_SettingsScreen> {
     if (privateKey == null || publicKey == null) return;
     messenger.showSnackBar(const SnackBar(
       content: Text('Backing up messages…'),
-      duration: Duration(seconds: 8),
+      duration: Duration(minutes: 3), // hidden when it is done
     ));
     final ok = await MessageBackupService().backupNow(
       dbService: widget.messageService.dbService,
@@ -704,6 +716,7 @@ class _SettingsScreenState extends State<_SettingsScreen> {
       publicKey: publicKey,
     );
     if (!mounted) return;
+    _loadLastMessageBackup();
     messenger.hideCurrentSnackBar();
     messenger.showSnackBar(SnackBar(
       content: Text(ok
@@ -785,6 +798,7 @@ class _SettingsScreenState extends State<_SettingsScreen> {
           // can't reason about; the default in AppConstants applies.
           _sectionLabel('MESSAGING'),
           _tile(Icons.cloud_upload_outlined, 'Back Up Messages Now',
+              subtitle: _lastMessageBackup,
               onTap: _backupMessagesNow),
           const Divider(height: 1, indent: 20),
           _tile(Icons.network_check_outlined, 'Test Connection', onTap: _testConnection),
@@ -841,10 +855,13 @@ class _SettingsScreenState extends State<_SettingsScreen> {
     ),
   );
 
-  Widget _tile(IconData icon, String title, {Widget? trailing, VoidCallback? onTap}) => ListTile(
+  Widget _tile(IconData icon, String title, {String? subtitle, Widget? trailing, VoidCallback? onTap}) => ListTile(
     contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 2),
     leading: Icon(icon, size: 22, color: AppColors.textMuted),
     title: Text(title, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500)),
+    subtitle: subtitle == null
+        ? null
+        : Text(subtitle, style: const TextStyle(fontSize: 12, color: AppColors.textMuted)),
     trailing: trailing ?? const Icon(Icons.chevron_right, size: 18, color: AppColors.textMuted),
     onTap: onTap,
   );

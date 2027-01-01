@@ -1,6 +1,6 @@
 import 'dart:convert';
 
-import 'package:bitchat_messenger/core/nip44.dart';
+import 'package:bitchat_messenger/core/backup_cipher.dart';
 import 'package:bitchat_messenger/features/contacts/models/contact.dart';
 import 'package:bitchat_messenger/core/database_service.dart';
 import 'package:bitchat_messenger/features/profile/services/profile_picture_cache_service.dart';
@@ -8,7 +8,7 @@ import 'package:bitchat_messenger/core/server_service.dart';
 
 /// Backs up and restores the user's contact list via the server.
 ///
-/// Privacy: contacts are NIP-44 encrypted with the user's own private key
+/// Privacy: contacts are encrypted with the user's own private key
 /// before upload — the server stores ciphertext only and cannot read names
 /// or pubkeys.
 ///
@@ -23,7 +23,7 @@ class ContactsBackupService {
   factory ContactsBackupService() => _instance;
   ContactsBackupService._internal();
 
-  final _nip44 = Nip44();
+  final _cipher = BackupCipher();
 
   // ── Upload ──────────────────────────────────────────────────────────────
 
@@ -49,8 +49,7 @@ class ContactsBackupService {
 
       final json = jsonEncode(payload);
 
-      // Encrypt with NIP-44 — encrypt to self (receiver = sender pubkey)
-      final encrypted = await _nip44.encrypt(privateKey, publicKey, json);
+      final encrypted = await _cipher.encrypt(privateKey, publicKey, json);
 
       await ServerService().saveContactsBackup(encrypted);
     } catch (_) {
@@ -72,7 +71,7 @@ class ContactsBackupService {
       final encrypted = await ServerService().fetchContactsBackup();
       if (encrypted == null || encrypted.isEmpty) return 0;
 
-      final json = await _nip44.decrypt(privateKey, publicKey, encrypted);
+      final json = await _cipher.decrypt(privateKey, publicKey, encrypted);
       final list = jsonDecode(json) as List<dynamic>;
 
       int count = 0;

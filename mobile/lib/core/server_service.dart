@@ -133,13 +133,14 @@ class ServerService {
     String path,
     Map<String, dynamic> body, {
     bool authenticated = false,
+    Duration timeout = const Duration(seconds: 10),
   }) async {
     try {
       if (authenticated) await _loadTokens();
       final res = await _client
           .post(_uri(path),
               headers: _authHeaders(includeAuth: authenticated), body: jsonEncode(body))
-          .timeout(const Duration(seconds: 10));
+          .timeout(timeout);
       if (res.statusCode >= 200 && res.statusCode < 300) {
         return jsonDecode(res.body) as Map<String, dynamic>;
       }
@@ -150,7 +151,7 @@ class ServerService {
           final retry = await _client
               .post(_uri(path),
                   headers: _authHeaders(includeAuth: authenticated), body: jsonEncode(body))
-              .timeout(const Duration(seconds: 10));
+              .timeout(timeout);
           if (retry.statusCode >= 200 && retry.statusCode < 300) {
             return jsonDecode(retry.body) as Map<String, dynamic>;
           }
@@ -200,13 +201,14 @@ class ServerService {
     String path, {
     Map<String, String>? queryParams,
     bool authenticated = false,
+    Duration timeout = const Duration(seconds: 10),
   }) async {
     try {
       if (authenticated) await _loadTokens();
       final uri = _uri(path).replace(queryParameters: queryParams);
       final res = await _client
           .get(uri, headers: _authHeaders(includeAuth: authenticated))
-          .timeout(const Duration(seconds: 10));
+          .timeout(timeout);
       if (res.statusCode >= 200 && res.statusCode < 300) {
         return jsonDecode(res.body) as Map<String, dynamic>;
       }
@@ -712,13 +714,15 @@ class ServerService {
       'messages/backup/',
       {'messages_backup': encryptedBlob},
       authenticated: true,
+      timeout: const Duration(seconds: 60), // up to 3 MB
     );
     return result != null;
   }
 
   /// Fetch encrypted message history backup. Decrypted on-device.
   Future<String?> fetchMessagesBackup() async {
-    final result = await _get('messages/backup/fetch/', authenticated: true);
+    final result = await _get('messages/backup/fetch/',
+        authenticated: true, timeout: const Duration(seconds: 60));
     return result?['messages_backup'] as String?;
   }
 

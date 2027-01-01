@@ -29,8 +29,9 @@ don't, and the permissions the app uses.
 - Photos and voice notes you send, encrypted, with our media provider
   (Cloudinary). Only the people you sent them to have the key. They stay
   until you delete your account.
-- Optional encrypted backups (keys, contacts) — encrypted on your device
-  with your password before upload; we cannot read them.
+- Encrypted backups, which we cannot read. Your contacts and recent messages
+  are backed up automatically, encrypted on your device with your own key. That
+  key is backed up only if you choose to, encrypted with your password.
 
 ## Permissions the app requests
 - **Bluetooth / Nearby devices** — finding people around you and offline

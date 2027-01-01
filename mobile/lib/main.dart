@@ -651,7 +651,7 @@ class _AppInitializerState extends State<AppInitializer>
             nearbyPubkeys: messageService.nearbyUsers,
           );
 
-          // Restore contacts + message history on first launch
+          // Restore contacts on first launch
           // (needs auth to decrypt backups)
           final existing = await dbService.getAllContacts();
           if (existing.isEmpty) {
@@ -660,16 +660,15 @@ class _AppInitializerState extends State<AppInitializer>
               privateKey: keyManager.privateKey!,
               publicKey: keyManager.publicKey!,
             );
-            // Awaited: backupIfDue below always fires on a fresh install
-            // (no last-backup timestamp), and running it mid-restore would
-            // overwrite the full server blob with a partial history.
-            final n = await MessageBackupService().restore(
-              dbService: dbService,
-              privateKey: keyManager.privateKey!,
-              publicKey: keyManager.publicKey!,
-            );
-            if (n > 0) messageService.notifyMessagesChanged();
           }
+
+          // Not tied to the contacts: someone may already have been added.
+          final n = await MessageBackupService().restoreOnce(
+            dbService: dbService,
+            privateKey: keyManager.privateKey!,
+            publicKey: keyManager.publicKey!,
+          );
+          if (n != null && n > 0) messageService.notifyMessagesChanged();
 
           // Daily encrypted message-history backup (no-op if <24h since last)
           MessageBackupService().backupIfDue(

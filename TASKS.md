@@ -53,6 +53,8 @@ if a decision is needed.
 - [x] Bluetooth photos are encrypted, and fakes are rejected
 - [x] Photos and voice notes are encrypted before upload, one-to-one and
   groups
+- [x] Chat history backup works at any size, and a new phone can't replace it
+  before it has been restored
 
 ## Next, in order
 
@@ -61,8 +63,9 @@ if a decision is needed.
 - [ ] Texts: someone who captures an encrypted message can send it again under
   another id, or back to its sender as if from the other person; bind the id
   and the direction inside the encryption, as photo_cipher.dart does
-- [ ] The chat history backup fails without a word once it is over 64 KB (the
-  limit of Nip44.encrypt): encrypt it in one piece with its own key
+- [ ] Contacts backup: a new phone that adds a contact before the restore has
+  worked replaces the full list on the server; fetch first, as
+  message_backup_service.dart does
 - [ ] Call relay (TURN) username and password are in the app's source: get
   new ones and hand them out from the server instead
 - [ ] iPhone: unsent and Bluetooth photos are saved with their full path,
