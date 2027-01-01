@@ -10,6 +10,7 @@ import 'package:permission_handler/permission_handler.dart';
 import 'package:bitchat_messenger/core/account_wipe.dart';
 import 'package:bitchat_messenger/core/key_manager.dart';
 import 'package:bitchat_messenger/core/message_notifier.dart';
+import 'package:bitchat_messenger/core/push_config.dart';
 import 'package:bitchat_messenger/core/theme.dart';
 import 'package:bitchat_messenger/core/theme_notifier.dart';
 import 'package:bitchat_messenger/core/widgets/permission_ui.dart';
@@ -155,15 +156,16 @@ Future<void> _setUpLocalNotifications() async {
   }
 }
 
-void main() async {
-  WidgetsFlutterBinding.ensureInitialized();
-  await _setUpLocalNotifications();
-  // Initialize Firebase — required for push notifications.
-  // If google-services.json is not yet added, this will throw and be caught.
+/// Push notifications. Without a real Firebase config the app runs normally
+/// without them.
+Future<void> _setUpPush() async {
   try {
-    await Firebase.initializeApp(
-      options: DefaultFirebaseOptions.currentPlatform,
-    );
+    final options = DefaultFirebaseOptions.currentPlatform;
+    if (!isRealFirebaseConfig(options)) {
+      debugPrint('[PUSH] no Firebase config in this build: push is off');
+      return;
+    }
+    await Firebase.initializeApp(options: options);
 
     // Register background handler (must be before any other Firebase calls)
     FirebaseMessaging.onBackgroundMessage(_firebaseBackgroundHandler);
@@ -235,6 +237,12 @@ void main() async {
   } catch (_) {
     // Firebase not configured — push notifications disabled, app works normally.
   }
+}
+
+void main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await _setUpLocalNotifications();
+  await _setUpPush();
   await themeNotifier.load(); // restore saved theme before first frame
   SystemChrome.setSystemUIOverlayStyle(const SystemUiOverlayStyle(
     statusBarColor: Colors.transparent,

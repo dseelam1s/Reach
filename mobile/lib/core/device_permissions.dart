@@ -1,8 +1,10 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter_blue_plus/flutter_blue_plus.dart';
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:record/record.dart';
 
@@ -68,6 +70,16 @@ class DevicePermissions {
 
   Future<bool> notificationsBlocked() async {
     if (Platform.isAndroid) return !await Permission.notification.isGranted;
+    if (Firebase.apps.isEmpty) {
+      // A build without push still shows notifications of its own.
+      final allowed = await FlutterLocalNotificationsPlugin()
+          .resolvePlatformSpecificImplementation<
+              IOSFlutterLocalNotificationsPlugin>()
+          ?.checkPermissions();
+      return allowed != null &&
+          !allowed.isEnabled &&
+          !allowed.isProvisionalEnabled;
+    }
     final settings = await FirebaseMessaging.instance.getNotificationSettings();
     return settings.authorizationStatus == AuthorizationStatus.denied;
   }

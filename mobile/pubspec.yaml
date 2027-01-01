@@ -124,8 +124,10 @@ flutter:
 
 flutter_launcher_icons:
   android: true
-  ios: false
+  ios: true
   image_path: "assets/icon/icon.png"
+  # iOS icons must be square and opaque; iOS rounds the corners itself.
+  image_path_ios: "assets/icon/icon_ios.png"
   adaptive_icon_background: "#2544FF"
   adaptive_icon_foreground: "assets/icon/icon_foreground.png"
 

@@ -57,6 +57,8 @@ if a decision is needed.
   before it has been restored
 - [x] S3-compatible storage for photos, voice notes and profile pictures
   (`S3_*` settings, see `backend/.env.example`); Cloudinary stays as fallback
+- [x] iPhone test build closed at launch: placeholder Firebase settings are
+  detected and push stays off; Reach name and icon on iPhone
 
 ## Next, in order
 
@@ -76,5 +78,7 @@ if a decision is needed.
   which changes when the app is updated; save only the file name
 - [ ] Android's permanent mesh notification still says "BitChat"; rename
   it to Reach
+- [ ] iPhone: move AppDelegate to Apple's scene lifecycle before the build
+  machine switches to Xcode 27, where apps without it may not launch
 - [ ] Real-phone test fixes: whatever the two-iPhone mesh test finds
   (Durgareddy will paste results)

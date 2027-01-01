@@ -1,5 +1,5 @@
 class AppConstants {
-  static const String appName = 'BitChat Messenger';
+  static const String appName = 'Reach';
 
   // BitChat comfort-layer server
   // For local testing: use your PC's local network IP (run `ipconfig` to find it)
