@@ -405,18 +405,33 @@ class DatabaseService {
     return maps.reversed.map((m) => Message.fromMap(m)).toList();
   }
 
-  Future<List<Message>> getPendingMessages() async {
+  Future<Message?> getMessage(String id) async {
+    final db = await database;
+    final maps =
+        await db.query('messages', where: 'id = ?', whereArgs: [id], limit: 1);
+    return maps.isEmpty ? null : Message.fromMap(maps.first);
+  }
+
+  /// Outgoing 1:1 messages still waiting to be sent by [myPubkey].
+  ///
+  /// The sender filter is essential: incoming messages are stored with the
+  /// default 'pending' status until read, so without it every unread message
+  /// would be picked up and re-sent to ourselves.
+  Future<List<Message>> getPendingMessages(String myPubkey) async {
     final db = await database;
     final cutoff = (DateTime.now().millisecondsSinceEpoch ~/ 1000) - (7 * 24 * 3600);
     // Expire messages older than 7 days
     await db.rawUpdate(
-      "UPDATE messages SET status = 'failed' WHERE status = 'pending' AND timestamp < ?",
-      [cutoff],
+      "UPDATE messages SET status = 'failed' WHERE status = 'pending' "
+      "AND senderPubkey = ? AND timestamp < ?",
+      [myPubkey, cutoff],
     );
     // Only retry actual chat messages — never retry ephemeral/metadata types
     final maps = await db.rawQuery(
       "SELECT * FROM messages WHERE status IN ('pending', 'failed') "
+      "AND senderPubkey = ? AND groupId IS NULL "
       "AND type IN ('dm', 'text', 'image', 'voice_note', 'read_receipt')",
+      [myPubkey],
     );
     return maps.map((m) => Message.fromMap(m)).toList();
   }

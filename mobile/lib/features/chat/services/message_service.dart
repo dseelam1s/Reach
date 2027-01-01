@@ -44,6 +44,9 @@ class MessageService {
   StreamSubscription? _meshRelayServerSub;
   StreamSubscription? _deliveryReceiptSub;
   Timer? _retryTimer;
+  // Messages being sent right now — stops the retry timer from uploading or
+  // sending the same message a second time while the first attempt is running.
+  final _inFlight = <String>{};
   Set<String> _prevNearbyPubkeys = {};
 
   MessageService({
@@ -495,13 +498,12 @@ class MessageService {
   }
 
   Future<void> _deliverPendingToNearby(Set<String> nearbyPubkeys) async {
-    final pending = await _dbService.getPendingMessages();
+    final myPubkey = _keyManager.publicKey;
+    if (myPubkey == null) return;
+    final pending = await _dbService.getPendingMessages(myPubkey);
     for (final message in pending) {
       if (nearbyPubkeys.contains(message.receiverPubkey)) {
-        final sent = await _trySendBitChat(message);
-        if (sent) {
-          await _dbService.updateMessageStatus(message.id, 'sent');
-        }
+        await _retryMessage(message.id);
       }
     }
   }
@@ -542,25 +544,30 @@ class MessageService {
       senderName: _keyManager.username,
       status: 'pending',
     );
-    await _dbService.insertMessage(optimistic);
-    _messageController.add(optimistic);
+    _inFlight.add(messageId);
+    try {
+      await _dbService.insertMessage(optimistic);
+      _messageController.add(optimistic);
 
-    final canOnline = _hasInternet &&
-        ServerService().isAuthenticated &&
-        _keyManager.privateKey != null;
-    final canBle = _shouldUseOffline();
+      final canOnline = _hasInternet &&
+          ServerService().isAuthenticated &&
+          _keyManager.privateKey != null;
+      final canBle = _shouldUseOffline();
 
-    if (!canOnline && !canBle) return messageId; // queued, retry timer will send
+      if (!canOnline && !canBle) return messageId; // queued, retry timer will send
 
-    if (canOnline) {
-      return await _sendImageOnline(stableFile, receiverPubkey, messageId, timestamp, optimistic);
+      if (canOnline) {
+        return await _sendImageOnline(stableFile, receiverPubkey, messageId, timestamp, optimistic);
+      }
+
+      // BLE only — skip if too large, keep pending until internet is available
+      final sizeBytes = await stableFile.length();
+      if (sizeBytes > 150 * 1024) return messageId;
+
+      return await _sendImageViaBle(stableFile, receiverPubkey, messageId, timestamp, optimistic);
+    } finally {
+      _inFlight.remove(messageId);
     }
-
-    // BLE only — skip if too large, keep pending until internet is available
-    final sizeBytes = await stableFile.length();
-    if (sizeBytes > 150 * 1024) return messageId;
-
-    return await _sendImageViaBle(stableFile, receiverPubkey, messageId, timestamp, optimistic);
   }
 
   /// Online path: compress → upload to Cloudinary → send NIP-44 encrypted URL.
@@ -689,53 +696,49 @@ class MessageService {
       replySnippet: replySnippet,
     );
 
-    // Save to local DB first (plain body; reply metadata in columns)
-    await _dbService.insertMessage(message);
-    _messageController.add(message);
+    _inFlight.add(message.id);
+    try {
+      // Save to local DB first (plain body; reply metadata in columns)
+      await _dbService.insertMessage(message);
+      _messageController.add(message);
 
-    // On the wire, reply metadata travels INSIDE the encrypted payload.
-    final wire = replyToId == null
-        ? message
-        : message.copyWith(
-            content: jsonEncode({
-              '__type': 'text_v2',
-              'body': content,
-              'replyToId': replyToId,
-              if (replySnippet != null) 'replySnippet': replySnippet,
-            }),
-          );
+      // On the wire, reply metadata travels INSIDE the encrypted payload.
+      final wire = _toWire(message);
 
-    // Try both transports independently — if sender has internet AND receiver is
-    // nearby without internet, BLE must still fire even though server succeeded.
-    // The receiver's dedup set (BoundedSet) prevents showing the message twice
-    // if both paths happen to reach them.
-    bool sent = false;
+      // Try both transports independently — if sender has internet AND receiver is
+      // nearby without internet, BLE must still fire even though server succeeded.
+      // The receiver's dedup set (BoundedSet) prevents showing the message twice
+      // if both paths happen to reach them.
+      bool sent = false;
 
-    if (_shouldUseOnline()) {
-      if (await _trySendServer(wire)) sent = true;
+      if (_shouldUseOnline()) {
+        if (await _trySendServer(wire)) sent = true;
+      }
+      if (_shouldUseOffline()) {
+        if (await _trySendBitChat(wire)) sent = true;
+      }
+
+      if (sent) {
+        await _dbService.updateMessageStatus(message.id, 'sent');
+        // Emit the status change — without this the open chat keeps showing
+        // 'Sending…' until the next reload (the DB alone doesn't update UI).
+        _messageController.add(Message(
+          id: message.id,
+          senderPubkey: '',
+          receiverPubkey: '',
+          content: '',
+          type: 'status_update',
+          timestamp: message.timestamp,
+          status: 'sent',
+        ));
+      }
+      // On first failure keep status as 'pending' — retry timer will escalate
+      // to 'failed' after 2 minutes if connectivity is available but send keeps failing.
+
+      return message.id;
+    } finally {
+      _inFlight.remove(message.id);
     }
-    if (_shouldUseOffline()) {
-      if (await _trySendBitChat(wire)) sent = true;
-    }
-
-    if (sent) {
-      await _dbService.updateMessageStatus(message.id, 'sent');
-      // Emit the status change — without this the open chat keeps showing
-      // 'Sending…' until the next reload (the DB alone doesn't update UI).
-      _messageController.add(Message(
-        id: message.id,
-        senderPubkey: '',
-        receiverPubkey: '',
-        content: '',
-        type: 'status_update',
-        timestamp: message.timestamp,
-        status: 'sent',
-      ));
-    }
-    // On first failure keep status as 'pending' — retry timer will escalate
-    // to 'failed' after 2 minutes if connectivity is available but send keeps failing.
-
-    return message.id;
   }
 
   /// Record-and-send voice note. Online-only for v1 (BLE voice would be
@@ -761,52 +764,39 @@ class MessageService {
       status: 'pending',
       replySnippet: seconds.toString(), // duration rides here (see voice_v2)
     );
-    await _dbService.insertMessage(optimistic);
-    _messageController.add(optimistic);
-
-    if (!_hasInternet || !ServerService().isAuthenticated) return messageId;
-
+    _inFlight.add(messageId);
     try {
-      final url = await ServerService().uploadChatAudio(File(stablePath));
-      await _dbService.updateMessageContent(messageId, url);
-      _messageController.add(optimistic.copyWith(content: url));
+      await _dbService.insertMessage(optimistic);
+      _messageController.add(optimistic);
 
-      final encrypted = await _nip44.encrypt(
-        _keyManager.privateKey!,
-        receiverPubkey,
-        jsonEncode({'__type': 'voice_v2', 'url': url, 'secs': seconds}),
-      );
+      if (!_canUpload) return messageId; // queued, retry timer will send
 
-      bool sent = false;
-      if (_signalingService?.isConnected == true) {
-        sent = _signalingService!.send({
-          'type': 'dm',
-          'recipientPubkey': receiverPubkey,
-          'messageId': messageId,
-          'encryptedContent': encrypted,
-          'timestamp': timestamp,
-          'senderName': _keyManager.username ?? '',
-          'messageType': 'voice_note',
-        });
-      }
-      if (!sent) {
-        sent = await ServerService().sendOnlineMessage(
-          messageId: messageId,
-          receiverPubkey: receiverPubkey,
-          encryptedContent: encrypted,
-          timestamp: timestamp,
-          messageType: 'voice_note',
-          senderName: _keyManager.username ?? '',
-        );
-      }
-      final finalStatus = sent ? 'sent' : 'failed';
-      await _dbService.updateMessageStatus(messageId, finalStatus);
-      _messageController.add(
-          optimistic.copyWith(content: url, status: finalStatus));
+      await _sendVoiceOnline(optimistic);
       return messageId;
-    } catch (_) {
-      return messageId; // stays pending; retry timer will pick it up
+    } finally {
+      _inFlight.remove(messageId);
     }
+  }
+
+  /// Upload the clip if it only exists on this device, then send its URL.
+  /// Used for both the first attempt and retries, so a local file path can
+  /// never reach the wire. On failure the message stays queued.
+  Future<bool> _sendVoiceOnline(Message message) async {
+    var current = message;
+    try {
+      if (_isLocalMedia(current)) {
+        final url = await ServerService().uploadChatAudio(
+            File(current.content.substring('local:'.length)));
+        await _dbService.updateMessageContent(current.id, url);
+        current = current.copyWith(content: url);
+        _messageController.add(current);
+      }
+    } catch (_) {
+      return false;
+    }
+    if (!await _trySendServer(_toWire(current))) return false;
+    await _setStatus(current, 'sent');
+    return true;
   }
 
   /// React to a message with an emoji. Stored locally as a 'reaction' row
@@ -888,7 +878,11 @@ class MessageService {
       // ── Try WebSocket first (sub-100ms real-time delivery) ────────────────
       if (_signalingService?.isConnected == true) {
         final sent = _signalingService!.send({
-          'type':             message.type == 'dm' ? 'dm' : message.type,
+          // Chat messages travel in a 'dm' envelope with the real type in
+          // messageType. The server silently drops an unknown 'text' type.
+          'type': const {'text', 'image', 'voice_note'}.contains(message.type)
+              ? 'dm'
+              : message.type,
           'recipientPubkey':  message.receiverPubkey,
           'messageId':        message.id,
           'encryptedContent': encrypted.content,
@@ -1374,61 +1368,140 @@ class MessageService {
   }
 
   Future<void> _retryPendingMessages() async {
-    final pending = await _dbService.getPendingMessages();
+    final myPubkey = _keyManager.publicKey;
+    if (myPubkey == null) return;
+    final pending = await _dbService.getPendingMessages(myPubkey);
     for (final message in pending) {
-      // Image messages with a local file path need special retry — re-read bytes
-      // and re-upload/re-chunk rather than sending the raw path string.
-      // Messages with http:// content (upload succeeded, WebSocket/REST failed)
-      // fall through to the normal _trySendServer path below.
-      if (message.type == 'image' && message.content.startsWith('local:')) {
+      await _retryMessage(message.id);
+    }
+  }
+
+  /// User tapped retry on a failed message. Sends it now, or puts it back in
+  /// the queue when there is no connection.
+  Future<void> retryMessage(String messageId) async {
+    final message = await _dbService.getMessage(messageId);
+    if (message == null ||
+        message.senderPubkey != _keyManager.publicKey ||
+        message.status != 'failed') {
+      return;
+    }
+    await _setStatus(message, 'pending');
+    await _retryMessage(messageId);
+
+    // Online but still unsent: show the failure again instead of leaving the
+    // bubble on "Sending…". The retry timer keeps trying either way.
+    if (!_hasInternet || _inFlight.contains(messageId)) return;
+    final after = await _dbService.getMessage(messageId);
+    if (after?.status == 'pending') await _setStatus(after!, 'failed');
+  }
+
+  /// One send attempt for a queued message. Re-reads the row first, because
+  /// it may have been sent, edited or deleted since the queue was listed.
+  Future<void> _retryMessage(String messageId) async {
+    if (!_inFlight.add(messageId)) return;
+    try {
+      final message = await _dbService.getMessage(messageId);
+      if (message == null ||
+          message.senderPubkey != _keyManager.publicKey ||
+          (message.status != 'pending' && message.status != 'failed') ||
+          message.content == '🚫 Message deleted') {
+        return;
+      }
+
+      // Local media has to be uploaded/chunked — never send the path itself.
+      if (message.type == 'image' && _isLocalMedia(message)) {
         await _retryPendingImage(message);
-        continue;
+        return;
       }
 
       bool sent = false;
-
-      if (_shouldUseOnline()) {
-        if (await _trySendServer(message)) sent = true;
-      }
-
-      if (_shouldUseOffline()) {
-        if (await _trySendBitChat(message)) sent = true;
-      }
-
-      if (sent) {
-        await _dbService.updateMessageStatus(message.id, 'sent');
-        _messageController.add(Message(
-          id: message.id,
-          senderPubkey: message.senderPubkey,
-          receiverPubkey: message.receiverPubkey,
-          content: '',
-          type: 'status_update',
-          timestamp: message.timestamp,
-          status: 'sent',
-        ));
-      } else if (_shouldUseOnline() || _shouldUseOffline()) {
-        // Has connectivity but still failing — escalate to 'failed' after 2 minutes.
-        // Images are excluded: a large image pending BLE-only should wait for internet
-        // rather than being marked failed after 2 minutes.
-        final isImageWithLocalPath = message.type == 'image' && message.content.startsWith('local:');
-        if (!isImageWithLocalPath) {
-          final nowSeconds = DateTime.now().millisecondsSinceEpoch ~/ 1000;
-          final ageSeconds = nowSeconds - message.timestamp;
-          if (ageSeconds >= 120 && message.status == 'pending') {
-            await _dbService.updateMessageStatus(message.id, 'failed');
-            _messageController.add(Message(
-              id: message.id,
-              senderPubkey: message.senderPubkey,
-              receiverPubkey: message.receiverPubkey,
-              content: '',
-              type: 'status_update',
-              timestamp: message.timestamp,
-              status: 'failed',
-            ));
-          }
+      if (message.type == 'voice_note') {
+        if (_isLocalMedia(message) &&
+            !await File(message.content.substring('local:'.length)).exists()) {
+          await _setStatus(message, 'failed');
+          return;
         }
+        if (!_canUpload) return; // voice is online-only — keep it queued
+        sent = await _sendVoiceOnline(message);
+      } else {
+        final wire = _toWire(message);
+        if (_shouldUseOnline()) {
+          if (await _trySendServer(wire)) sent = true;
+        }
+        if (_shouldUseOffline()) {
+          if (await _trySendBitChat(wire)) sent = true;
+        }
+        if (sent) await _setStatus(message, 'sent');
       }
+
+      // Reachable but still failing — escalate to 'failed' after 2 minutes.
+      // With nobody in range and no internet it is just queued, not failed.
+      final reachable =
+          _shouldUseOnline() || (_shouldUseOffline() && hasNearbyDevices);
+      if (!sent && reachable && message.status == 'pending') {
+        final ageSeconds =
+            DateTime.now().millisecondsSinceEpoch ~/ 1000 - message.timestamp;
+        if (ageSeconds >= 120) await _setStatus(message, 'failed');
+      }
+    } finally {
+      _inFlight.remove(messageId);
     }
+  }
+
+  /// Persist a status change and tell open chats about it.
+  Future<void> _setStatus(Message message, String status) async {
+    if (status == 'sent') {
+      // A receipt may already have moved it to delivered/read.
+      await _dbService.updateMessageStatusIfHigher(message.id, status);
+    } else {
+      if (message.status == status) return;
+      await _dbService.updateMessageStatus(message.id, status);
+    }
+    _messageController.add(Message(
+      id: message.id,
+      senderPubkey: message.senderPubkey,
+      receiverPubkey: message.receiverPubkey,
+      content: '',
+      type: 'status_update',
+      timestamp: message.timestamp,
+      status: status,
+    ));
+  }
+
+  bool get _canUpload =>
+      _hasInternet &&
+      ServerService().isAuthenticated &&
+      _keyManager.privateKey != null;
+
+  static bool _isLocalMedia(Message message) =>
+      (message.type == 'image' || message.type == 'voice_note') &&
+      message.content.startsWith('local:');
+
+  /// The stored row → what the peer expects inside the encrypted payload.
+  /// Reply metadata and voice duration live in columns locally, so every
+  /// send path (first attempt and retry) must go through here to keep them.
+  Message _toWire(Message message) {
+    if (message.type == 'text' && message.replyToId != null) {
+      return message.copyWith(
+        content: jsonEncode({
+          '__type': 'text_v2',
+          'body': message.content,
+          'replyToId': message.replyToId,
+          if (message.replySnippet != null)
+            'replySnippet': message.replySnippet,
+        }),
+      );
+    }
+    if (message.type == 'voice_note') {
+      return message.copyWith(
+        content: jsonEncode({
+          '__type': 'voice_v2',
+          'url': message.content,
+          'secs': int.tryParse(message.replySnippet ?? '') ?? 0,
+        }),
+      );
+    }
+    return message;
   }
 
   Future<void> _retryPendingImage(Message message) async {

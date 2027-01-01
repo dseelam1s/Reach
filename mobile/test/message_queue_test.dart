@@ -1,0 +1,405 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/services.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:nostr_tools/nostr_tools.dart' show KeyApi;
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+
+import 'package:bitchat_messenger/core/database_service.dart';
+import 'package:bitchat_messenger/core/key_manager.dart';
+import 'package:bitchat_messenger/core/nip44.dart';
+import 'package:bitchat_messenger/core/nostr_service.dart';
+import 'package:bitchat_messenger/core/server_service.dart';
+import 'package:bitchat_messenger/core/signaling_service.dart';
+import 'package:bitchat_messenger/features/chat/models/message.dart';
+import 'package:bitchat_messenger/features/chat/services/message_service.dart';
+import 'package:bitchat_messenger/features/mesh/services/bitchat_service.dart';
+
+// Exercises the real MessageService + DatabaseService. Only the edges are
+// faked: HTTP, WebSocket, BLE and the connectivity plugin.
+
+class _FakeMesh implements BitChatService {
+  @override
+  bool isActive = false;
+  @override
+  Set<String> nearbyPubkeys = {};
+  @override
+  bool get hasAnyBleConnection => nearbyPubkeys.isNotEmpty;
+  final sent = <Message>[];
+  final nearby = StreamController<Set<String>>.broadcast();
+
+  @override
+  Stream<Message> get messageStream => const Stream.empty();
+  @override
+  Stream<Message> get relayToNostrStream => const Stream.empty();
+  @override
+  Stream<Map<String, String>> get deliveryReceiptStream => const Stream.empty();
+  @override
+  Stream<Set<String>> get nearbyChangedStream => nearby.stream;
+  @override
+  Map<String, String> get nearbyDeviceNames => {};
+  @override
+  Map<String, String> get nearbyDeviceProfilePictures => {};
+  @override
+  Future<void> start(String myPubkey,
+      {String? username, String? shortId, String? profilePictureUrl}) async {}
+  @override
+  Future<void> sendMessage(Message message) async => sent.add(message);
+  @override
+  Future<void> dispose() async {}
+
+  @override
+  dynamic noSuchMethod(Invocation i) => super.noSuchMethod(i);
+}
+
+class _FakeSocket implements SignalingService {
+  final sent = <Map<String, dynamic>>[];
+  @override
+  bool get isConnected => true;
+  @override
+  bool send(Map<String, dynamic> payload) {
+    sent.add(payload);
+    return true;
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation i) => super.noSuchMethod(i);
+}
+
+const _audioUrl = 'https://cdn.test/voice.m4a';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  final keyApi = KeyApi();
+  final myKey = keyApi.generatePrivateKey();
+  final me = keyApi.getPublicKey(myKey);
+  final peerKey = keyApi.generatePrivateKey();
+  final peer = keyApi.getPublicKey(peerKey);
+
+  late Directory tmp;
+  late bool online;
+  late bool serverAccepts;
+  late int uploads;
+  late List<Map<String, dynamic>> restSent;
+  late _FakeMesh mesh;
+  late _FakeSocket socket;
+  late MessageService service;
+  final db = DatabaseService();
+
+  Future<http.Response> server(http.Request req) async {
+    final path = req.url.path;
+    if (path.endsWith('health/')) return http.Response('{}', 200);
+    if (path.endsWith('audio/upload/')) {
+      uploads++;
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      return serverAccepts
+          ? http.Response(jsonEncode({'url': _audioUrl}), 200)
+          : http.Response('{}', 500);
+    }
+    if (path.endsWith('messages/send/')) {
+      restSent.add(jsonDecode(req.body) as Map<String, dynamic>);
+      return http.Response('{}', serverAccepts ? 200 : 500);
+    }
+    return http.Response('{}', 404);
+  }
+
+  T withServer<T>(T Function() body) =>
+      http.runWithClient(body, () => MockClient(server));
+
+  setUpAll(() async {
+    sqfliteFfiInit();
+    databaseFactory = databaseFactoryFfi;
+    tmp = await Directory.systemTemp.createTemp('reach_queue_test');
+    await databaseFactory.setDatabasesPath(tmp.path);
+
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(
+      const MethodChannel('dev.fluttercommunity.plus/connectivity'),
+      (_) async => [online ? 'wifi' : 'none'],
+    );
+    messenger.setMockMethodCallHandler(
+      const MethodChannel('dev.fluttercommunity.plus/connectivity_status'),
+      (_) async => null,
+    );
+
+    String b64(Object o) =>
+        base64Url.encode(utf8.encode(jsonEncode(o))).replaceAll('=', '');
+    FlutterSecureStorage.setMockInitialValues({
+      'server_access_token': '${b64({})}.${b64({'exp': 4102444800})}.x',
+      'server_refresh_token': 'refresh',
+    });
+    SharedPreferences.setMockInitialValues({});
+    await withServer(() => ServerService().getAccessToken());
+    expect(ServerService().isAuthenticated, isTrue);
+  });
+
+  tearDownAll(() async {
+    await (await db.database).close();
+    await tmp.delete(recursive: true);
+  });
+
+  setUp(() async {
+    online = false;
+    serverAccepts = true;
+    uploads = 0;
+    restSent = [];
+    mesh = _FakeMesh();
+    socket = _FakeSocket();
+    await (await db.database).delete('messages');
+    final keys = KeyManager();
+    await keys.loadKeys(myKey, me);
+    service = MessageService(
+      nostrService: NostrService(),
+      bitchatService: mesh,
+      dbService: db,
+      keyManager: keys,
+    );
+  });
+
+  tearDown(() => service.dispose());
+
+  int ago(int secs) => DateTime.now().millisecondsSinceEpoch ~/ 1000 - secs;
+
+  Future<void> seed(
+    String id, {
+    String? from,
+    String? to,
+    String content = 'hello',
+    String type = 'text',
+    String status = 'pending',
+    int age = 5,
+    String? replyToId,
+    String? snippet,
+    String? groupId,
+  }) =>
+      db.insertMessage(Message(
+        id: id,
+        senderPubkey: from ?? me,
+        receiverPubkey: to ?? peer,
+        content: content,
+        type: type,
+        timestamp: ago(age),
+        status: status,
+        replyToId: replyToId,
+        replySnippet: snippet,
+        groupId: groupId,
+      ));
+
+  Future<String?> status(String id) async => (await db.getMessage(id))?.status;
+
+  /// Real time, bounded: async DB/HTTP fakes need a few event-loop turns.
+  Future<void> settle() =>
+      Future<void>.delayed(const Duration(milliseconds: 400));
+
+  /// (Re)start the service with the given connectivity; also runs the queue.
+  Future<void> start({required bool internet}) async {
+    online = internet;
+    await service.initialize();
+    await settle();
+  }
+
+  Future<String> openAsPeer(String cipher) =>
+      Nip44().decrypt(peerKey, me, cipher);
+
+  Future<String> voiceFile(String name) async {
+    final f = File('${tmp.path}/$name.m4a');
+    await f.writeAsBytes([1, 2, 3]);
+    return 'local:${f.path}';
+  }
+
+  group('(a) incoming messages are never re-sent', () {
+    test('getPendingMessages returns only my own 1:1 messages', () async {
+      await seed('mine');
+      await seed('mine-failed', status: 'failed');
+      await seed('incoming', from: peer, to: me);
+      await seed('group', to: 'g1', groupId: 'g1');
+      await seed('done', status: 'sent');
+
+      final ids = (await db.getPendingMessages(me)).map((m) => m.id).toSet();
+      expect(ids, {'mine', 'mine-failed'});
+    });
+
+    test('expiry does not mark old unread incoming messages failed', () async {
+      await seed('old-in', from: peer, to: me, age: 8 * 24 * 3600);
+      await seed('old-out', age: 8 * 24 * 3600);
+      await db.getPendingMessages(me);
+      expect(await status('old-in'), 'pending');
+      expect(await status('old-out'), 'failed');
+    });
+
+    test('a received unread message is not sent back out', () async {
+      await withServer(() async {
+        service.setSignalingService(socket);
+        await start(internet: true);
+        await service.handleWebSocketPayload({
+          'type': 'dm',
+          'messageId': 'in1',
+          'senderPubkey': peer,
+          'encryptedContent': await Nip44().encrypt(peerKey, me, 'hi'),
+          'timestamp': ago(1),
+          'messageType': 'text',
+        });
+        socket.sent.clear(); // drop the delivery receipt
+        service.retryPendingMessages();
+        await settle();
+
+        expect((await db.getMessage('in1'))!.content, 'hi');
+        expect(socket.sent, isEmpty);
+        expect(restSent, isEmpty);
+        expect((await db.getUnreadCounts(me))[peer], 1);
+      });
+    });
+  });
+
+  group('(b) offline voice notes', () {
+    test('are uploaded on retry and sent as URL + duration', () async {
+      await withServer(() async {
+        await seed('v1',
+            type: 'voice_note', content: await voiceFile('v1'), snippet: '7');
+        await start(internet: false);
+        expect(await status('v1'), 'pending');
+        expect(uploads, 0);
+
+        await start(internet: true);
+
+        expect(uploads, 1);
+        expect(restSent, hasLength(1));
+        expect(restSent.single['message_type'], 'voice_note');
+        expect(
+          jsonDecode(await openAsPeer(
+              restSent.single['encrypted_content'] as String)),
+          {'__type': 'voice_v2', 'url': _audioUrl, 'secs': 7},
+        );
+        final row = (await db.getMessage('v1'))!;
+        expect(row.status, 'sent');
+        expect(row.content, _audioUrl);
+      });
+    });
+
+    test('overlapping retries upload and send only once', () async {
+      await withServer(() async {
+        await start(internet: true);
+        await seed('v2', type: 'voice_note', content: await voiceFile('v2'));
+        service.retryPendingMessages();
+        service.retryPendingMessages();
+        await settle();
+        expect(uploads, 1);
+        expect(restSent, hasLength(1));
+      });
+    });
+
+    test('a peer coming into BLE range never receives the path', () async {
+      await withServer(() async {
+        await start(internet: false);
+        await seed('v3', type: 'voice_note', content: await voiceFile('v3'));
+        await seed('t3');
+        mesh.isActive = true;
+        mesh.nearbyPubkeys = {peer};
+        mesh.nearby.add({peer});
+        await settle();
+        expect(mesh.sent.map((m) => m.id), ['t3']);
+        expect(await status('v3'), 'pending');
+      });
+    });
+
+    test('fail when the recording no longer exists', () async {
+      await withServer(() async {
+        await seed('v4', type: 'voice_note', content: 'local:/nope.m4a');
+        await start(internet: true);
+        expect(await status('v4'), 'failed');
+        expect(uploads, 0);
+        expect(restSent, isEmpty);
+      });
+    });
+  });
+
+  group('(c) manual retry', () {
+    test('sends a failed message', () async {
+      await withServer(() async {
+        await start(internet: true);
+        await seed('m1', status: 'failed', age: 600);
+        await service.retryMessage('m1');
+        expect(restSent.single['message_id'], 'm1');
+        expect(await status('m1'), 'sent');
+      });
+    });
+
+    test('offline puts it back in the queue', () async {
+      await withServer(() async {
+        await start(internet: false);
+        mesh.isActive = true; // radio on, nobody in range
+        await seed('m2', status: 'failed', age: 600);
+        await service.retryMessage('m2');
+        expect(await status('m2'), 'pending');
+      });
+    });
+
+    test('shows the failure again when the server refuses', () async {
+      await withServer(() async {
+        serverAccepts = false;
+        await start(internet: true);
+        await seed('m3', status: 'failed');
+        await seed('v5',
+            type: 'voice_note',
+            content: await voiceFile('v5'),
+            status: 'failed');
+        await service.retryMessage('m3');
+        await service.retryMessage('v5');
+        expect(await status('m3'), 'failed');
+        expect(await status('v5'), 'failed');
+      });
+    });
+
+    test('ignores incoming, delivered and deleted messages', () async {
+      await withServer(() async {
+        await start(internet: true);
+        await seed('in', from: peer, to: me, status: 'failed');
+        await seed('ok', status: 'delivered');
+        await seed('del', status: 'failed', content: '🚫 Message deleted');
+        for (final id in ['in', 'ok', 'del', 'missing']) {
+          await service.retryMessage(id);
+        }
+        expect(restSent, isEmpty);
+        expect(await status('ok'), 'delivered');
+      });
+    });
+  });
+
+  group('wire format on retry', () {
+    test('keeps the quoted reply', () async {
+      await withServer(() async {
+        await seed('r1', replyToId: 'orig', snippet: 'quoted');
+        await start(internet: true);
+        expect(
+          jsonDecode(await openAsPeer(
+              restSent.single['encrypted_content'] as String)),
+          {
+            '__type': 'text_v2',
+            'body': 'hello',
+            'replyToId': 'orig',
+            'replySnippet': 'quoted',
+          },
+        );
+      });
+    });
+
+    test('uses the dm envelope the server accepts over WebSocket', () async {
+      await withServer(() async {
+        service.setSignalingService(socket);
+        await seed('w1');
+        await start(internet: true);
+        final dm = socket.sent.singleWhere((p) => p['messageId'] == 'w1');
+        expect(dm['type'], 'dm');
+        expect(dm['messageType'], 'text');
+      });
+    });
+  });
+}

@@ -856,14 +856,11 @@ class _ChatScreenState extends State<ChatScreen>
                           final isMe =
                               msg.senderPubkey == widget.messageService.publicKey;
                           final canRetry = isMe &&
-                              !(msg.type == 'image' && msg.content.startsWith('local:')) &&
-                              !(msg.type == 'voice_note' &&
-                                  msg.content.startsWith('local:'));
+                              msg.status == 'failed' &&
+                              msg.content != '🚫 Message deleted';
                           final retryCallback = canRetry
-                              ? () => widget.messageService.retryPendingMessages()
+                              ? () => widget.messageService.retryMessage(msg.id)
                               : null;
-                          final hasConn = widget.messageService.hasInternet ||
-                              widget.messageService.hasNearbyDevices;
 
                           final showTs = _showTimestamp(_messages.indexOf(msg));
                           return Column(
@@ -880,7 +877,6 @@ class _ChatScreenState extends State<ChatScreen>
                                 message: msg,
                                 isMe: isMe,
                                 onRetry: retryCallback,
-                                hasConnectivity: hasConn,
                                 contactName: _displayName ?? displayName,
                                 contactLocalPicPath: _localPicPath,
                                 contactPicUrl: widget.contactProfilePictureUrl,
@@ -1243,7 +1239,6 @@ class _Bubble extends StatelessWidget {
   final Message message;
   final bool isMe;
   final VoidCallback? onRetry;
-  final bool hasConnectivity;
   final String? contactName;
   final String? contactLocalPicPath;
   final String? contactPicUrl;
@@ -1258,7 +1253,6 @@ class _Bubble extends StatelessWidget {
     required this.message,
     required this.isMe,
     this.onRetry,
-    this.hasConnectivity = true,
     this.contactName,
     this.contactLocalPicPath,
     this.contactPicUrl,
@@ -1482,8 +1476,6 @@ class _Bubble extends StatelessWidget {
       child: bubbleContent,
     );
 
-    final showFailedLabel = isMe && message.status == 'failed' && hasConnectivity;
-
     if (isMe) {
       return GestureDetector(
         onLongPress: () => _showMessageMenu(context),
@@ -1498,10 +1490,21 @@ class _Bubble extends StatelessWidget {
                 const SizedBox(height: 2),
                 statusIcon!,
               ],
-              if (showFailedLabel)
-                Text(
-                  'Not delivered',
-                  style: TextStyle(fontSize: 10, color: AppColors.error),
+              if (onRetry != null)
+                GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: onRetry,
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 6, 0, 10),
+                    child: Text(
+                      'Not delivered · Tap to retry',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.error,
+                      ),
+                    ),
+                  ),
                 ),
             ],
           ),
