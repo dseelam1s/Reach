@@ -24,6 +24,17 @@ import 'package:bitchat_messenger/features/safety/safety_ui.dart';
 
 // ── Profile Screen (Tab: Me) ──────────────────────────────────────────────────
 
+/// What the visibility switch means right now.
+String visibilityText({required bool visible, required bool synced}) {
+  final radar = visible
+      ? 'People can find you on the radar'
+      : 'You\'re hidden from the radar';
+  if (!synced) return '$radar. Search changes once you\'re online.';
+  return visible
+      ? '$radar and by search.'
+      : '$radar and search. People you chat with can still reach you.';
+}
+
 class ProfileScreen extends StatefulWidget {
   final MessageService messageService;
   const ProfileScreen({super.key, required this.messageService});
@@ -34,7 +45,6 @@ class ProfileScreen extends StatefulWidget {
 
 class _ProfileScreenState extends State<ProfileScreen> {
   late TextEditingController _usernameController;
-  bool _isPublic = true;
   String? _profilePictureUrl;
   String? _localProfilePicturePath;
 
@@ -43,7 +53,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
     super.initState();
     _usernameController = TextEditingController(text: widget.messageService.username ?? '');
     _loadProfilePicture();
-    _loadProfileSettings();
   }
 
   Future<void> _loadProfilePicture() async {
@@ -61,15 +70,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
     }
   }
 
-  Future<void> _loadProfileSettings() async {
-    final result = await ServerService().getMyProfile();
-    if (result != null && mounted) {
-      setState(() {
-        _isPublic = result['is_public'] as bool? ?? true;
-      });
-    }
-  }
-
   @override
   void dispose() {
     _usernameController.dispose();
@@ -79,19 +79,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
   void _saveUsername() {
     final name = _usernameController.text.trim();
     widget.messageService.setUsername(name.isNotEmpty ? name : null);
-  }
-
-  /// One visibility switch — sets both server flags (search + nearby)
-  /// together. Two separate toggles was a privacy quiz nobody asked for.
-  Future<void> _toggleVisibility(bool value) async {
-    setState(() => _isPublic = value);
-    // Enforce locally too: stop/start BLE advertising so radar visibility
-    // actually matches the switch — the server flag only gates search.
-    await widget.messageService.setDiscoverableNearby(value);
-    await ServerService().updateProfile(
-      isPublic: value,
-      isDiscoverableNearby: value,
-    );
   }
 
   void _showEditNameDialog() {
@@ -400,13 +387,19 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 _settingsCard(
                   isDark: isDark,
                   children: [
-                    _switchRow(
-                      icon: Icons.radar_outlined,
-                      label: 'Visible to others',
-                      subtitle: 'People can find you nearby and by search. '
-                          'Off: only your contacts can reach you.',
-                      value: _isPublic,
-                      onChanged: _toggleVisibility,
+                    ListenableBuilder(
+                      listenable: widget.messageService.visibility,
+                      builder: (_, __) {
+                        final v = widget.messageService.visibility;
+                        return _switchRow(
+                          icon: Icons.radar_outlined,
+                          label: 'Visible to others',
+                          subtitle: visibilityText(
+                              visible: v.visible, synced: v.synced),
+                          value: v.visible,
+                          onChanged: v.setVisible,
+                        );
+                      },
                     ),
                   ],
                 ),

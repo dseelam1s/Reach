@@ -643,6 +643,7 @@ class _AppInitializerState extends State<AppInitializer>
           onAuthenticated: () => signalingService.connect(),
         ).then((_) async {
           await messageService.peerSettings.sync();
+          messageService.visibility.sync();
           await messageService.fetchMissedServerMessages();
           messageService.retryPendingMessages();
         });
@@ -665,6 +666,7 @@ class _AppInitializerState extends State<AppInitializer>
         ).then((_) async {
           // Blocks first, so a new phone filters what it's about to fetch.
           await messageService.peerSettings.sync();
+          messageService.visibility.sync();
 
           // Full registration done — catch up on missed messages.
           await messageService.fetchMissedServerMessages();

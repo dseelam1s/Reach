@@ -54,11 +54,10 @@ class _FakeMessages implements MessageService {
   @override
   DatabaseService get dbService => DatabaseService();
   @override
-  Set<String> get nearbyUsers => {};
+  Set<String> nearbyUsers = {};
   @override
-  bool get hasInternet => true;
-  @override
-  bool get hasNearbyDevices => false;
+  bool hasInternet = true;
+  final internet = StreamController<bool>.broadcast();
   @override
   Stream<Message> get messageStream => incoming.stream;
   final incoming = StreamController<Message>.broadcast();
@@ -68,7 +67,7 @@ class _FakeMessages implements MessageService {
   @override
   Stream<Map<String, dynamic>> get typingStream => const Stream.empty();
   @override
-  late final Stream<bool> internetStream = const Stream.empty();
+  late final Stream<bool> internetStream = internet.stream;
   @override
   Future<List<Message>> getChatMessages(String contactPubkey,
       {int limit = 50, int offset = 0}) async {
@@ -97,6 +96,33 @@ void main() {
         timestamp: 1700000000,
         status: status,
       );
+
+  testWidgets('the chat only says what it knows', (tester) async {
+    final service = _FakeMessages([msg('m', 'pending')]);
+    await tester.pumpWidget(MaterialApp(
+      home: ChatScreen(messageService: service, contactPubkey: peer),
+    ));
+    await tester.pump();
+    expect(find.text('Online'), findsNothing); // we can't know that
+    expect(find.text('Sending…'), findsOneWidget);
+
+    service.hasInternet = false;
+    service.internet.add(false);
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('Waiting for network…'), findsOneWidget);
+    expect(find.text('Waiting to send'), findsOneWidget);
+    expect(find.textContaining('wait until'), findsOneWidget);
+
+    service.nearbyUsers = {peer};
+    service.internet.add(false);
+    await tester.pump();
+    await tester.pump();
+    expect(find.textContaining('IN RANGE'), findsOneWidget);
+    expect(find.textContaining('go over Bluetooth'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 1));
+  });
 
   testWidgets('an open chat is not marked read while the phone is locked',
       (tester) async {

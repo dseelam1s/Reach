@@ -1221,7 +1221,7 @@ class _Avatar extends StatelessWidget {
               height: dotSize,
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
-                color: AppColors.online,
+                color: AppColors.coral,
                 border: Border.all(color: scaffoldBg, width: borderWidth),
               ),
             ),

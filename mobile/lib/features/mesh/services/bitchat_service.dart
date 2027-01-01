@@ -31,6 +31,16 @@ StreamSubscription<BluetoothAdapterState> watchBluetooth(
   }, onError: (_) {});
 }
 
+/// The name given to phones we connect to over Nearby Connections: our key,
+/// marked if we don't want to be shown.
+String meshName(String pubkey, {required bool hidden}) =>
+    hidden ? 'hidden:$pubkey' : pubkey;
+
+({String pubkey, bool hidden}) parseMeshName(String name) =>
+    name.startsWith('hidden:')
+        ? (pubkey: name.substring('hidden:'.length), hidden: true)
+        : (pubkey: name, hidden: false);
+
 class BitChatService {
   // nearby_connections is Android-only; null on iOS
   final Nearby? _nearby = Platform.isAndroid ? Nearby() : null;
@@ -47,6 +57,7 @@ class BitChatService {
   final _seenMessageIds = BoundedSet<String>(5000);
   final _seenReceiptIds = BoundedSet<String>(2000);
   final Map<String, String> _connectedEndpoints = {}; // endpointId -> pubkey (Android/Nearby)
+  final Set<String> _hiddenEndpoints = {}; // endpointIds that asked not to be shown
   final Set<String> _multipeerPubkeys = {};            // connected pubkeys via MultipeerConnectivity (iOS)
   bool _isAdvertising = false;
   bool _isDiscovering = false;
@@ -72,11 +83,22 @@ class BitChatService {
   bool get isActive => _isAdvertising || _isDiscovering || _bleActive;
 
   Set<String> get nearbyPubkeys {
-    final all = <String>{..._connectedEndpoints.values};
+    final all = <String>{
+      for (final e in _connectedEndpoints.entries)
+        if (!_hiddenEndpoints.contains(e.key)) e.value
+    };
     if (_multipeerActive) all.addAll(_multipeerPubkeys);
     if (_bleActive) all.addAll(_bleService.nearbyPubkeys);
     return all;
   }
+
+  /// Everyone in direct range, including people who chose not to be shown.
+  /// For delivering messages; never show this list.
+  Set<String> get reachablePubkeys => {
+        ...nearbyPubkeys,
+        ..._connectedEndpoints.values,
+        if (_bleActive) ..._bleService.hiddenPubkeys,
+      };
 
   // True if any BLE connection exists in either direction — broader than nearbyPubkeys
   // which only counts devices whose pubkey we've received via handshake
@@ -114,12 +136,7 @@ class BitChatService {
       onOff: restartBle, // can't start now; clears who was nearby
       onOn: () async {
         await restartBle();
-        if (_nearby == null) return;
-        try { await _nearby.stopAdvertising(); } catch (_) {}
-        try { await _nearby.stopDiscovery(); } catch (_) {}
-        _isAdvertising = false;
-        _isDiscovering = false;
-        await _startMesh();
+        await _restartMesh();
       },
     );
 
@@ -176,21 +193,45 @@ class BitChatService {
     _bleActive = await _bleService.start(_myPubkey!, username: _myUsername, shortId: _myShortId, profilePictureUrl: _myProfilePictureUrl);
   }
 
-  /// 'Visible to others' toggle: when off we stop advertising, so this
-  /// device disappears from other people's radars. We keep discovering,
-  /// so the user can still see others and message existing contacts.
   bool _discoverable = true;
+  Future<void> _visibilityChange = Future.value();
 
-  Future<void> setDiscoverable(bool on) async {
+  /// 'Visible to others'. When off we don't advertise, and ask the phones we
+  /// connect to not to show us. We keep looking for others ourselves, so
+  /// messages can still be exchanged nearby. Can be called before [start].
+  Future<void> setDiscoverable(bool on) {
+    if (on == _discoverable) return _visibilityChange;
     _discoverable = on;
-    if (!on) {
-      try {
-        await _nearby?.stopAdvertising();
-      } catch (_) {}
+    return _visibilityChange =
+        _visibilityChange.then((_) => _applyDiscoverable());
+  }
+
+  Future<void> _applyDiscoverable() async {
+    await _bleService.setDiscoverable(_discoverable);
+    if (_myPubkey == null) return;
+    // Let that message get out before the connections close.
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+    if (_myPubkey == null) return;
+    await Future.wait([restartBle(), _restartMesh()]);
+  }
+
+  /// Drops all Wi-Fi mesh connections and starts over.
+  Future<void> _restartMesh() async {
+    if (_nearby != null) {
+      try { await _nearby.stopAdvertising(); } catch (_) {}
+      try { await _nearby.stopDiscovery(); } catch (_) {}
+      try { await _nearby.stopAllEndpoints(); } catch (_) {}
+      _connectedEndpoints.clear();
+      _hiddenEndpoints.clear();
       _isAdvertising = false;
-    } else {
-      await _startMesh();
+      _isDiscovering = false;
+    } else if (_multipeer != null) {
+      await _multipeer.stop();
+      _multipeerPubkeys.clear();
+      _multipeerActive = false;
     }
+    _notifyNearbyChanged();
+    if (_myPubkey != null) await _startMesh();
   }
 
   Future<void> _startMesh() async {
@@ -208,7 +249,8 @@ class BitChatService {
     if (_myPubkey == null || _multipeer == null) return;
     await _multipeerSub?.cancel();
 
-    _multipeerActive = await _multipeer.start(_myPubkey!);
+    _multipeerActive =
+        await _multipeer.start(_myPubkey!, advertise: _discoverable);
     if (!_multipeerActive) return;
 
     _multipeerSub = _multipeer.eventStream.listen((event) async {
@@ -283,13 +325,14 @@ class BitChatService {
   }
 
   void _notifyNearbyChanged() {
+    if (_nearbyChangedController.isClosed) return;
     _nearbyChangedController.add(nearbyPubkeys);
   }
 
   void _onEndpointFound(String endpointId, String endpointName, String serviceId) {
     if (_myPubkey == null) return;
     _nearby?.requestConnection(
-      _myPubkey!,
+      meshName(_myPubkey!, hidden: !_discoverable),
       endpointId,
       onConnectionInitiated: _onConnectionInitiated,
       onConnectionResult: _onConnectionResult,
@@ -322,10 +365,14 @@ class BitChatService {
 
   void _onConnectionResult(String endpointId, Status status) {
     if (status == Status.CONNECTED) {
-      final pubkey = _pendingConnections.remove(endpointId);
+      final name = _pendingConnections.remove(endpointId);
       _pendingConnectionTimes.remove(endpointId);
-      if (pubkey != null) {
-        _connectedEndpoints[endpointId] = pubkey;
+      if (name != null) {
+        final peer = parseMeshName(name);
+        _connectedEndpoints[endpointId] = peer.pubkey;
+        peer.hidden
+            ? _hiddenEndpoints.add(endpointId)
+            : _hiddenEndpoints.remove(endpointId);
         _notifyNearbyChanged();
         _deliverStoredMessages();
       }
@@ -504,7 +551,7 @@ class BitChatService {
 
   // Deliver stored messages to newly appeared nearby devices
   Future<void> _deliverStoredMessages() async {
-    final nearby = nearbyPubkeys;
+    final nearby = reachablePubkeys;
     if (nearby.isEmpty) return;
 
     for (final pubkey in nearby) {
@@ -674,6 +721,7 @@ class BitChatService {
   }
 
   Future<void> dispose() async {
+    _myPubkey = null; // a visibility change in progress must not restart us
     await stop();
     _bleMessageSub?.cancel();
     _bleNearbySub?.cancel();

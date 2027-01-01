@@ -48,7 +48,8 @@ class MainActivity : FlutterActivity() {
             .setMethodCallHandler { call, result ->
                 when (call.method) {
                     "start" -> {
-                        val success = gattService?.start() ?: false
+                        val advertise = call.argument<Boolean>("advertise") ?: true
+                        val success = gattService?.start(advertise) ?: false
                         result.success(success)
                     }
                     "stop" -> {

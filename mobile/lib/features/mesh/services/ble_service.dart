@@ -44,6 +44,10 @@ class BleService {
   StreamSubscription? _scanSub;
   Timer? _scanTimer;
   bool _isRunning = false;
+
+  /// When off we don't advertise, and ask phones we connect to not to show us.
+  bool _discoverable = true;
+  final Set<String> _hiddenAddresses = {}; // phones that asked us the same
   String? _myPubkey;
   String? _myUsername;
   String? _myShortId;
@@ -56,7 +60,15 @@ class BleService {
   Stream<Message> get messageStream => _messageController.stream;
   Stream<Set<String>> get nearbyChangedStream => _nearbyChangedController.stream;
   bool get isActive => _isRunning;
-  Set<String> get nearbyPubkeys => _connectedDevices.values.toSet();
+  /// People in range who may be shown. Excludes [hiddenPubkeys].
+  Set<String> get nearbyPubkeys => {
+        for (final e in _connectedDevices.entries)
+          if (!_hiddenAddresses.contains(e.key)) e.value
+      };
+
+  /// People in range who chose not to be shown. Only for delivering messages.
+  Set<String> get hiddenPubkeys =>
+      _connectedDevices.values.toSet().difference(nearbyPubkeys);
   Map<String, String> get deviceNames => Map.unmodifiable(_deviceNames);
   // pubkey -> short ID (8-digit) received via BLE handshake
   Map<String, String> get deviceShortIds => Map.unmodifiable(_deviceShortIds);
@@ -74,7 +86,8 @@ class BleService {
 
     // Start GATT server (native side)
     try {
-      final success = await _methodChannel.invokeMethod<bool>('start') ?? false;
+      final success = await _methodChannel.invokeMethod<bool>(
+              'start', {'advertise': _discoverable}) ?? false;
       if (!success) return false;
     } catch (e) {
       return false;
@@ -113,7 +126,7 @@ class BleService {
     // Stop any in-progress scan before starting a new one — required by
     // FlutterBluePlus; calling startScan() while scanning is a no-op on some
     // platforms and throws on others.
-    try { FlutterBluePlus.stopScan(); } catch (_) {}
+    FlutterBluePlus.stopScan().catchError((_) {});
 
     _scanSub?.cancel();
 
@@ -121,7 +134,7 @@ class BleService {
       FlutterBluePlus.startScan(
         withServices: [Guid(_serviceUuid)],
         timeout: const Duration(seconds: 15),
-      );
+      ).catchError((_) {}); // e.g. Bluetooth is off; the timer tries again
 
       _scanSub = FlutterBluePlus.scanResults.listen((results) {
         for (final result in results) {
@@ -178,21 +191,7 @@ class BleService {
             if (char.uuid.str.toLowerCase() == _writeCharUuid) {
               _writeCharCache[address] = char;
               _sentHandshakeTo.add(address); // mark before writing to prevent echo loop
-              final handshakeData = <String, dynamic>{
-                'type': 'handshake',
-                'pubkey': _myPubkey,
-              };
-              if (_myUsername != null && _myUsername!.isNotEmpty) {
-                handshakeData['username'] = _myUsername;
-              }
-              if (_myShortId != null && _myShortId!.isNotEmpty) {
-                handshakeData['shortId'] = _myShortId;
-              }
-              if (_myProfilePictureUrl != null && _myProfilePictureUrl!.isNotEmpty) {
-                handshakeData['profilePictureUrl'] = _myProfilePictureUrl;
-              }
-              final handshake = jsonEncode(handshakeData);
-              await char.write(utf8.encode(handshake), withoutResponse: true);
+              await char.write(_handshake(), withoutResponse: true);
             }
           }
 
@@ -231,6 +230,7 @@ class BleService {
       }
     }
     final pubkey = _connectedDevices.remove(address);
+    _hiddenAddresses.remove(address);
     _pubkeyToDevice.remove(address);
     _writeCharCache.remove(address);
     _sentHandshakeTo.remove(address);
@@ -271,6 +271,12 @@ class BleService {
     }
   }
 
+  /// Bidirectional handshake: if we haven't sent our pubkey to this address
+  /// yet, send it back so the other side knows who we are too.
+  Future<void> _answerHandshake(String address) async {
+    if (_sentHandshakeTo.add(address)) await _sendHandshake(address);
+  }
+
   Future<void> _handleIncomingData(Uint8List data, String address) async {
     try {
       final decoded = jsonDecode(utf8.decode(data));
@@ -280,6 +286,16 @@ class BleService {
         final pubkey = decoded['pubkey'] as String?;
         if (pubkey == null || pubkey.isEmpty) return; // malformed handshake
         _connectedDevices[address] = pubkey;
+        if (decoded['hidden'] == true) {
+          _hiddenAddresses.add(address);
+          _deviceNames.remove(pubkey);
+          _deviceShortIds.remove(pubkey);
+          _deviceProfilePictures.remove(pubkey);
+          _nearbyChangedController.add(nearbyPubkeys);
+          await _answerHandshake(address);
+          return;
+        }
+        _hiddenAddresses.remove(address);
         final username = decoded['username'] as String?;
         final shortId = decoded['shortId'] as String?;
         final profilePictureUrl = decoded['profilePictureUrl'] as String?;
@@ -310,13 +326,7 @@ class BleService {
         _deviceNames[pubkey] = displayName;
         _nearbyChangedController.add(nearbyPubkeys);
 
-        // Bidirectional handshake: if we haven't sent our pubkey to this
-        // address yet, send it back now so the other side populates its
-        // _connectedDevices and nearbyPubkeys.
-        if (!_sentHandshakeTo.contains(address)) {
-          _sentHandshakeTo.add(address);
-          await _sendHandshake(address); // awaited to ensure handshake is sent before returning
-        }
+        await _answerHandshake(address);
         return;
       }
 
@@ -365,25 +375,43 @@ class BleService {
     }
   }
 
+  /// Who we are, for the phone on the other end. While hidden that is only the
+  /// key it needs to deliver messages, and the request not to show us.
+  List<int> _handshake() => utf8.encode(jsonEncode({
+        'type': 'handshake',
+        'pubkey': _myPubkey,
+        if (!_discoverable)
+          'hidden': true
+        else ...{
+          if (_myUsername?.isNotEmpty == true) 'username': _myUsername,
+          if (_myShortId?.isNotEmpty == true) 'shortId': _myShortId,
+          if (_myProfilePictureUrl?.isNotEmpty == true)
+            'profilePictureUrl': _myProfilePictureUrl,
+        },
+      }));
+
+  /// Takes effect for advertising on the next [start]; connected phones are
+  /// told right away.
+  Future<void> setDiscoverable(bool on) async {
+    _discoverable = on;
+    if (!_isRunning || _myPubkey == null) return;
+    final bytes = _handshake();
+    for (final char in _writeCharCache.values.toList()) {
+      try {
+        await char.write(bytes, withoutResponse: true);
+      } catch (_) {}
+    }
+    try {
+      await _methodChannel.invokeMethod('sendToAll', {'data': bytes});
+    } catch (_) {}
+  }
+
   /// Send our pubkey/username to a specific device as a handshake response.
   /// Tries the direct write path first (if we connected to them as central),
   /// then falls back to notifying all subscribed centrals.
   Future<void> _sendHandshake(String address) async {
     if (_myPubkey == null) return;
-    final handshakeData = <String, dynamic>{
-      'type': 'handshake',
-      'pubkey': _myPubkey,
-    };
-    if (_myUsername != null && _myUsername!.isNotEmpty) {
-      handshakeData['username'] = _myUsername;
-    }
-    if (_myShortId != null && _myShortId!.isNotEmpty) {
-      handshakeData['shortId'] = _myShortId;
-    }
-    if (_myProfilePictureUrl != null && _myProfilePictureUrl!.isNotEmpty) {
-      handshakeData['profilePictureUrl'] = _myProfilePictureUrl;
-    }
-    final bytes = utf8.encode(jsonEncode(handshakeData));
+    final bytes = _handshake();
 
     // Try writing directly if we have a cached write char for this address
     final writeChar = _writeCharCache[address];
@@ -596,9 +624,7 @@ class BleService {
     _eventSub?.cancel();
     _chunkCleanupTimer?.cancel();
 
-    try {
-      FlutterBluePlus.stopScan();
-    } catch (_) {}
+    FlutterBluePlus.stopScan().catchError((_) {});
 
     // Disconnect all connected devices
     for (final device in _pubkeyToDevice.values) {
@@ -617,6 +643,7 @@ class BleService {
     }
     _deviceSubs.clear();
     _connectedDevices.clear();
+    _hiddenAddresses.clear();
     _pubkeyToDevice.clear();
     _writeCharCache.clear();
     _sentHandshakeTo.clear();

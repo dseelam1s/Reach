@@ -16,6 +16,7 @@ class BleGattService: NSObject, CBPeripheralManagerDelegate {
     private var subscribedCentrals: [CBCentral] = []
     private var isAdvertising = false
     private var pendingStart = false
+    private var shouldAdvertise = true
     private var isStarted = false // tracks user intent — lets us auto-recover on app resume
 
     // Callbacks to Flutter via EventChannel
@@ -23,8 +24,10 @@ class BleGattService: NSObject, CBPeripheralManagerDelegate {
     var onDeviceConnected: ((_ address: String) -> Void)?
     var onDeviceDisconnected: ((_ address: String) -> Void)?
 
-    func start() -> Bool {
+    /// advertise = false: accept and send messages, but don't announce this phone.
+    func start(advertise: Bool) -> Bool {
         isStarted = true
+        shouldAdvertise = advertise
         if peripheralManager == nil {
             peripheralManager = CBPeripheralManager(delegate: self, queue: nil)
             pendingStart = true
@@ -45,10 +48,9 @@ class BleGattService: NSObject, CBPeripheralManagerDelegate {
     func stop() {
         isStarted = false
         pendingStart = false
-        if isAdvertising {
-            peripheralManager?.stopAdvertising()
-            isAdvertising = false
-        }
+        // Always: isAdvertising is only set once iOS has confirmed the start.
+        peripheralManager?.stopAdvertising()
+        isAdvertising = false
         peripheralManager?.removeAllServices()
         subscribedCentrals.removeAll()
     }
@@ -184,7 +186,7 @@ class BleGattService: NSObject, CBPeripheralManagerDelegate {
     }
 
     private func startAdvertising() {
-        guard let pm = peripheralManager, pm.state == .poweredOn else { return }
+        guard shouldAdvertise, let pm = peripheralManager, pm.state == .poweredOn else { return }
 
         pm.startAdvertising([
             CBAdvertisementDataServiceUUIDsKey: [BleGattService.serviceUUID],

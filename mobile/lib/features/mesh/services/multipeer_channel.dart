@@ -23,10 +23,11 @@ class MultipeerChannel {
     return _eventStream!;
   }
 
-  Future<bool> start(String pubkey) async {
+  Future<bool> start(String pubkey, {required bool advertise}) async {
     if (!Platform.isIOS) return false;
     try {
-      return await _method.invokeMethod<bool>('start', {'pubkey': pubkey}) ?? false;
+      return await _method.invokeMethod<bool>(
+              'start', {'pubkey': pubkey, 'advertise': advertise}) ?? false;
     } catch (_) {
       return false;
     }

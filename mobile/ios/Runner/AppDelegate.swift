@@ -59,7 +59,8 @@ import UserNotifications
         methodChannel.setMethodCallHandler { [weak self] call, result in
             switch call.method {
             case "start":
-                let success = self?.gattService?.start() ?? false
+                let advertise = (call.arguments as? [String: Any])?["advertise"] as? Bool ?? true
+                let success = self?.gattService?.start(advertise: advertise) ?? false
                 result(success)
             case "stop":
                 self?.gattService?.stop()
@@ -116,7 +117,8 @@ import UserNotifications
             case "start":
                 if let args = call.arguments as? [String: Any],
                    let pubkey = args["pubkey"] as? String {
-                    let ok = self?.multipeerService?.start(pubkey: pubkey) ?? false
+                    let advertise = args["advertise"] as? Bool ?? true
+                    let ok = self?.multipeerService?.start(pubkey: pubkey, advertise: advertise) ?? false
                     result(ok)
                 } else {
                     result(false)

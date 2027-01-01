@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:path_provider/path_provider.dart';
 
 import 'package:connectivity_plus/connectivity_plus.dart';
@@ -11,6 +13,7 @@ import 'package:bitchat_messenger/core/constants.dart';
 import 'package:bitchat_messenger/core/key_manager.dart';
 import 'package:bitchat_messenger/core/nip44.dart';
 import 'package:bitchat_messenger/core/peer_settings_service.dart';
+import 'package:bitchat_messenger/core/visibility_service.dart';
 import 'package:bitchat_messenger/features/contacts/models/contact.dart';
 import 'package:bitchat_messenger/features/chat/models/message.dart';
 import 'package:bitchat_messenger/core/database_service.dart';
@@ -62,14 +65,12 @@ class MessageService {
 
   /// People I blocked or muted.
   late final peerSettings = PeerSettingsService(_dbService);
+  final visibility = VisibilityService();
 
   /// Called when the username changes — wired to ChannelService.setUsername in main.dart.
   void Function(String? username)? onUsernameChanged;
 
-  /// 'Visible to others' → actually stop/start BLE advertising so the
-  /// radar visibility matches the toggle (server flags alone don't).
-  Future<void> setDiscoverableNearby(bool on) =>
-      _bitchatService.setDiscoverable(on);
+
 
   /// Triggers an immediate pending-contact resolution attempt — wired to
   /// ContactResolverService.resolveNow in main.dart. Screens call this right
@@ -137,7 +138,6 @@ class MessageService {
       pubkeys.where((p) => !peerSettings.isBlocked(p)).toSet();
   bool get hasInternet => _hasInternet;
   bool get isSignalingConnected => _signalingService?.isConnected == true;
-  bool get hasNearbyDevices => _bitchatService.nearbyPubkeys.isNotEmpty;
   Map<String, String> get nearbyDeviceNames => _bitchatService.nearbyDeviceNames;
   Map<String, String> get nearbyDeviceProfilePictures => _bitchatService.nearbyDeviceProfilePictures;
   String? get profilePictureUrl => _profilePictureUrl;
@@ -268,16 +268,9 @@ class MessageService {
       if (messageId != null && messageId.isNotEmpty) {
         // Use updateMessageStatusIfHigher — if message is already 'delivered'
         // or 'read', the ack must not regress it back to 'sent'.
-        await _dbService.updateMessageStatusIfHigher(messageId, 'sent');
-        _messageController.add(Message(
-          id: messageId,
-          senderPubkey: _keyManager.publicKey ?? '',
-          receiverPubkey: '',
-          content: '',
-          type: 'status_update',
-          timestamp: DateTime.now().millisecondsSinceEpoch ~/ 1000,
-          status: 'sent',
-        ));
+        final message = await _dbService.getMessage(messageId);
+        if (message != null) await _setStatus(message, 'sent');
+        _acks.remove(messageId)?.complete();
       }
       return;
     }
@@ -362,6 +355,10 @@ class MessageService {
     _retryTimer?.cancel();
 
     await peerSettings.load(); // before anything can arrive
+    await visibility.load(); // before Bluetooth starts
+    visibility.removeListener(_applyVisibility);
+    visibility.addListener(_applyVisibility);
+    _applyVisibility();
 
     _bitchatSub = _bitchatService.messageStream.listen(_onMessageReceived);
     _nearbySub = _bitchatService.nearbyChangedStream.listen(_onNearbyChanged);
@@ -474,6 +471,9 @@ class MessageService {
     } catch (_) {}
   }
 
+  void _applyVisibility() =>
+      _bitchatService.setDiscoverable(visibility.visible);
+
   void _onNearbyChanged(Set<String> nearbyPubkeys) {
     // Persist any newly-seen BLE devices to history so they remain visible
     // in the Discovery tab even after disconnecting.
@@ -487,8 +487,9 @@ class MessageService {
       }
     }
 
-    if (nearbyPubkeys.isEmpty) return;
-    _deliverPendingToNearby(nearbyPubkeys);
+    final reachable = _bitchatService.reachablePubkeys;
+    if (reachable.isEmpty) return;
+    _deliverPendingToNearby(reachable);
     _syncNearbyProfilePictures(nearbyPubkeys);
   }
 
@@ -588,7 +589,7 @@ class MessageService {
       final canOnline = _hasInternet &&
           ServerService().isAuthenticated &&
           _keyManager.privateKey != null;
-      final canBle = _shouldUseOffline();
+      final canBle = _canReachNearby(receiverPubkey);
 
       if (!canOnline && !canBle) return messageId; // queued, retry timer will send
 
@@ -627,19 +628,15 @@ class MessageService {
         url,
       );
 
-      bool sent = false;
-
-      if (_signalingService?.isConnected == true) {
-        sent = _signalingService!.send({
-          'type': 'dm',
-          'recipientPubkey': receiverPubkey,
-          'messageId': messageId,
-          'encryptedContent': encryptedUrl,
-          'timestamp': timestamp,
-          'senderName': _keyManager.username ?? '',
-          'messageType': 'image',
-        });
-      }
+      bool sent = await _sendOverSocket({
+        'type': 'dm',
+        'recipientPubkey': receiverPubkey,
+        'messageId': messageId,
+        'encryptedContent': encryptedUrl,
+        'timestamp': timestamp,
+        'senderName': _keyManager.username ?? '',
+        'messageType': 'image',
+      });
 
       if (!sent) {
         sent = await ServerService().sendOnlineMessage(
@@ -652,9 +649,7 @@ class MessageService {
         );
       }
 
-      final finalStatus = sent ? 'sent' : 'failed';
-      await _dbService.updateMessageStatus(messageId, finalStatus);
-      _messageController.add(optimistic.copyWith(content: url, status: finalStatus));
+      await _setStatus(optimistic, sent ? 'sent' : 'failed');
       return messageId;
     } catch (_) {
       // Upload/send failed — keep as pending, retry timer will retry
@@ -745,29 +740,7 @@ class MessageService {
       // nearby without internet, BLE must still fire even though server succeeded.
       // The receiver's dedup set (BoundedSet) prevents showing the message twice
       // if both paths happen to reach them.
-      bool sent = false;
-
-      if (_shouldUseOnline()) {
-        if (await _trySendServer(wire)) sent = true;
-      }
-      if (_shouldUseOffline()) {
-        if (await _trySendBitChat(wire)) sent = true;
-      }
-
-      if (sent) {
-        await _dbService.updateMessageStatus(message.id, 'sent');
-        // Emit the status change — without this the open chat keeps showing
-        // 'Sending…' until the next reload (the DB alone doesn't update UI).
-        _messageController.add(Message(
-          id: message.id,
-          senderPubkey: '',
-          receiverPubkey: '',
-          content: '',
-          type: 'status_update',
-          timestamp: message.timestamp,
-          status: 'sent',
-        ));
-      }
+      if (await _sendBothWays(wire)) await _setStatus(message, 'sent');
       // On first failure keep status as 'pending' — retry timer will escalate
       // to 'failed' after 2 minutes if connectivity is available but send keeps failing.
 
@@ -775,6 +748,15 @@ class MessageService {
     } finally {
       _inFlight.remove(message.id);
     }
+  }
+
+  /// At the same time, so a slow server doesn't hold up Bluetooth.
+  Future<bool> _sendBothWays(Message wire) async {
+    final results = await Future.wait([
+      if (_shouldUseOnline()) _trySendServer(wire),
+      if (_shouldUseOffline()) _trySendBitChat(wire),
+    ]);
+    return results.contains(true);
   }
 
   /// Record-and-send voice note. Online-only for v1 (BLE voice would be
@@ -889,6 +871,39 @@ class MessageService {
     await _dbService.deleteMessage(messageId);
   }
 
+  // Messages handed to the socket, waiting for the server to confirm them.
+  final _acks = <String, Completer<void>>{};
+  DateTime? _socketSilentUntil;
+
+  /// How long the server gets to confirm a message before we use HTTP.
+  @visibleForTesting
+  static Duration ackTimeout = const Duration(seconds: 8);
+
+  /// Sends a 'dm' over the socket. True only once the server has confirmed it:
+  /// a dead connection accepts data for a while before anyone notices.
+  Future<bool> _sendOverSocket(Map<String, dynamic> dm) async {
+    final socket = _signalingService;
+    final silentUntil = _socketSilentUntil;
+    if (socket == null ||
+        !socket.isConnected ||
+        (silentUntil != null && DateTime.now().isBefore(silentUntil))) {
+      return false;
+    }
+    final id = dm['messageId'] as String;
+    final ack = _acks[id] = Completer<void>();
+    try {
+      if (!socket.send(dm)) return false;
+      await ack.future.timeout(ackTimeout);
+      return true;
+    } on TimeoutException {
+      // Don't make every queued message wait for the same dead socket.
+      _socketSilentUntil = DateTime.now().add(const Duration(seconds: 30));
+      return false;
+    } finally {
+      _acks.remove(id);
+    }
+  }
+
   bool _shouldUseOnline() {
     return (_mode == AppConstants.modeOnline || _mode == AppConstants.modeAuto) &&
         _hasInternet;
@@ -911,14 +926,13 @@ class MessageService {
 
       // ── Try WebSocket first (sub-100ms real-time delivery) ────────────────
       if (_signalingService?.isConnected == true) {
-        final sent = _signalingService!.send({
-          // Chat messages travel in a 'dm' envelope with the real type in
-          // messageType: the server drops an unknown 'text' type and doesn't
-          // store 'reaction', so it would be lost if the peer is offline.
-          'type': const {'text', 'image', 'voice_note', 'reaction', 'delete'}
-                  .contains(message.type)
-              ? 'dm'
-              : message.type,
+        // Chat messages travel in a 'dm' envelope with the real type in
+        // messageType: the server drops an unknown 'text' type and doesn't
+        // store 'reaction', so it would be lost if the peer is offline.
+        final isDm = const {'text', 'image', 'voice_note', 'reaction', 'delete'}
+            .contains(message.type);
+        final payload = {
+          'type': isDm ? 'dm' : message.type,
           'recipientPubkey':  message.receiverPubkey,
           // A receipt must name the message that was read, not itself.
           'messageId': message.type == 'read_receipt'
@@ -928,8 +942,13 @@ class MessageService {
           'timestamp':        message.timestamp,
           'senderName':       _keyManager.username ?? '',
           'messageType':      message.type,
-        });
-        if (sent) return true;
+        };
+        // The server confirms messages only, not receipts.
+        if (isDm
+            ? await _sendOverSocket(payload)
+            : _signalingService!.send(payload)) {
+          return true;
+        }
       }
 
       // ── Fallback to REST POST (store-and-forward) ─────────────────────────
@@ -1015,18 +1034,35 @@ class MessageService {
     } catch (_) {}
   }
 
+  /// In direct Bluetooth or Wi-Fi range right now.
+  bool _canReachNearby(String pubkey) =>
+      _shouldUseOffline() && _bitchatService.reachablePubkeys.contains(pubkey);
+
+  // When a message was last given to other phones to carry.
+  final _handedOver = <String, DateTime>{};
+
+  /// True only if the recipient is in direct range. Otherwise phones around us
+  /// may carry the message, but nothing says it will arrive: it stays queued
+  /// and still goes out through the server later.
   Future<bool> _trySendBitChat(Message message) async {
     if (!_bitchatService.isActive) return false;
     // Keep as pending if we have no connections at all.
     // Use hasAnyBleConnection (not nearbyPubkeys) because the bidirectional
     // handshake may not have completed yet — we still have a write path.
-    if (_bitchatService.nearbyPubkeys.isEmpty &&
+    if (_bitchatService.reachablePubkeys.isEmpty &&
         !_bitchatService.hasAnyBleConnection) return false;
+    final inRange = _canReachNearby(message.receiverPubkey);
+    if (!inRange) {
+      final now = DateTime.now();
+      final last = _handedOver[message.id];
+      if (last != null && now.difference(last).inMinutes < 5) return false;
+      _handedOver[message.id] = now;
+    }
     try {
       final encrypted = await _encryptForMesh(message);
       if (encrypted == null) return false; // encryption failed — don't send plaintext
       await _bitchatService.sendMessage(encrypted);
-      return true;
+      return inRange;
     } catch (_) {
       return false;
     }
@@ -1516,20 +1552,14 @@ class MessageService {
         if (!_canUpload) return; // voice is online-only — keep it queued
         sent = await _sendVoiceOnline(message);
       } else {
-        final wire = _toWire(message);
-        if (_shouldUseOnline()) {
-          if (await _trySendServer(wire)) sent = true;
-        }
-        if (_shouldUseOffline()) {
-          if (await _trySendBitChat(wire)) sent = true;
-        }
+        sent = await _sendBothWays(_toWire(message));
         if (sent) await _setStatus(message, 'sent');
       }
 
       // Reachable but still failing — escalate to 'failed' after 2 minutes.
-      // With nobody in range and no internet it is just queued, not failed.
+      // With them out of range and no internet it is just queued, not failed.
       final reachable =
-          _shouldUseOnline() || (_shouldUseOffline() && hasNearbyDevices);
+          _shouldUseOnline() || _canReachNearby(message.receiverPubkey);
       if (!sent && reachable && message.status == 'pending') {
         final ageSeconds =
             DateTime.now().millisecondsSinceEpoch ~/ 1000 - message.timestamp;
@@ -1545,6 +1575,7 @@ class MessageService {
     if (status == 'sent') {
       // A receipt may already have moved it to delivered/read.
       await _dbService.updateMessageStatusIfHigher(message.id, status);
+      status = (await _dbService.getMessage(message.id))?.status ?? status;
     } else {
       if (message.status == status) return;
       await _dbService.updateMessageStatus(message.id, status);
@@ -1632,7 +1663,7 @@ class MessageService {
     final canOnline = _hasInternet &&
         ServerService().isAuthenticated &&
         _keyManager.privateKey != null;
-    final canBle = _shouldUseOffline();
+    final canBle = _canReachNearby(message.receiverPubkey);
 
     if (!canOnline && !canBle) return; // still no path, keep pending
 
@@ -1749,6 +1780,7 @@ class MessageService {
     _bitchatService.dispose();
     _messageController.close();
     peerSettings.dispose();
+    visibility.dispose();
     _contactResolvedController.close();
   }
 }

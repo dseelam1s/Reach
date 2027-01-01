@@ -91,6 +91,7 @@ class _ChatScreenState extends State<ChatScreen>
   DateTime? _lastTypingSent;
   StreamSubscription? _typingSub;
 
+  StreamSubscription? _internetSub;
   late final AppLifecycleListener _lifecycle;
   bool _readOnReturn = false;
 
@@ -138,6 +139,9 @@ class _ChatScreenState extends State<ChatScreen>
       _loadMessages();
     });
     widget.messageService.peerSettings.addListener(_onPeerSettingsChanged);
+    _internetSub = widget.messageService.internetStream.listen((_) {
+      if (mounted) setState(() {});
+    });
     _displayName = widget.contactName;
     _localPicPath = widget.contactProfilePictureLocalPath;
     _syncContactProfile();
@@ -630,6 +634,7 @@ class _ChatScreenState extends State<ChatScreen>
   @override
   void dispose() {
     ChatScreen._open.remove(this);
+    _internetSub?.cancel();
     _lifecycle.dispose();
     _messageSub?.cancel();
     _typingSub?.cancel();
@@ -669,13 +674,14 @@ class _ChatScreenState extends State<ChatScreen>
         ? 'typing…'
         : isNearby
             ? '● IN RANGE · bluetooth'
-            : (widget.messageService.hasInternet ? 'Online' : 'Offline');
-    final statusOnline = _contactIsTyping || isNearby || widget.messageService.hasInternet;
+            // About this phone. Whether they are online we don't know, so
+            // we don't say.
+            : widget.messageService.hasInternet
+                ? null
+                : 'Waiting for network…';
     final statusColor = _contactIsTyping || isNearby
         ? AppColors.coral
-        : statusOnline
-            ? AppColors.online
-            : AppColors.darkTextMuted;
+        : AppColors.darkTextMuted;
 
     return Scaffold(
       appBar: AppBar(
@@ -727,19 +733,6 @@ class _ChatScreenState extends State<ChatScreen>
                     child: _buildContactAvatar(displayName, isNearby ? 38 : 42),
                   ),
                 ),
-                Positioned(
-                  bottom: 1,
-                  right: 1,
-                  child: Container(
-                    width: 12,
-                    height: 12,
-                    decoration: BoxDecoration(
-                      color: AppColors.online,
-                      shape: BoxShape.circle,
-                      border: Border.all(color: theme.scaffoldBackgroundColor, width: 2),
-                    ),
-                  ),
-                ),
               ],
             ),
             const SizedBox(width: 10),
@@ -761,7 +754,7 @@ class _ChatScreenState extends State<ChatScreen>
                       letterSpacing: -0.3,
                     ),
                   ),
-                  Text(
+                  if (statusLabel != null) Text(
                     statusLabel,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
@@ -986,6 +979,8 @@ class _ChatScreenState extends State<ChatScreen>
                                 contactLocalPicPath: _localPicPath,
                                 contactPicUrl: widget.contactProfilePictureUrl,
                                 isLatestOutgoing: msg.id == _latestOutgoingMsgId,
+                                canSendNow: isNearby ||
+                                    widget.messageService.hasInternet,
                                 reactions:
                                     _reactionsByTarget[msg.id] ?? const [],
                                 onReact: (emoji) => widget.messageService
@@ -1259,12 +1254,8 @@ class _ChatScreenState extends State<ChatScreen>
                       ),
                     ],
                   ),
-                  const SizedBox(height: 6),
-                  _DeliveryStatus(
-                    hasInternet: widget.messageService.hasInternet,
-                    isNearby:
-                        widget.messageService.nearbyUsers.contains(_contactPubkey),
-                  ),
+                  if (!widget.messageService.hasInternet)
+                    _OfflineHint(isNearby: isNearby),
                 ],
               ),
             ),
@@ -1297,52 +1288,37 @@ class _TimestampSeparator extends StatelessWidget {
 }
 
 
-// ── Delivery status row ──────────────────────────────────────────────────────
+// ── Offline hint ─────────────────────────────────────────────────────────────
 
-class _DeliveryStatus extends StatelessWidget {
-  final bool hasInternet;
+/// Under the composer while this phone has no internet: what happens to a
+/// message written now.
+class _OfflineHint extends StatelessWidget {
   final bool isNearby;
-
-  const _DeliveryStatus({required this.hasInternet, required this.isNearby});
+  const _OfflineHint({required this.isNearby});
 
   @override
   Widget build(BuildContext context) {
-    final String label;
-    final Color color;
-    final IconData icon;
-
-    if (isNearby && hasInternet) {
-      label = 'Sending via best route';
-      color = _kAccent;
-      icon = Icons.wifi_tethering;
-    } else if (isNearby) {
-      label = 'Sending nearby';
-      color = AppColors.amber;
-      icon = Icons.wifi_tethering;
-    } else if (hasInternet) {
-      label = 'Sending via internet';
-      color = _kAccent;
-      icon = Icons.signal_wifi_4_bar;
-    } else {
-      label = 'Will send when connection is available';
-      color = AppColors.darkTextMuted;
-      icon = Icons.wifi_off_outlined;
-    }
-
-    return Align(
-      alignment: Alignment.centerLeft,
+    final color = isNearby ? AppColors.amber : AppColors.darkTextMuted;
+    return Padding(
+      padding: const EdgeInsets.only(top: 6),
       child: Row(
-        mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, size: 11, color: color),
+          Icon(isNearby ? Icons.wifi_tethering : Icons.wifi_off_outlined,
+              size: 11, color: color),
           const SizedBox(width: 4),
-          Text(label, style: TextStyle(fontSize: 10, color: color)),
+          Flexible(
+            child: Text(
+              isNearby
+                  ? 'No internet. Messages go over Bluetooth.'
+                  : 'No internet. Messages wait until you\'re connected.',
+              style: TextStyle(fontSize: 10, color: color),
+            ),
+          ),
         ],
       ),
     );
   }
 }
-
 
 // ── Message bubble ───────────────────────────────────────────────────────────
 
@@ -1354,6 +1330,7 @@ class _Bubble extends StatelessWidget {
   final String? contactLocalPicPath;
   final String? contactPicUrl;
   final bool isLatestOutgoing;
+  final bool canSendNow;
   final List<String> reactions;
   final void Function(String emoji)? onReact;
   final VoidCallback? onReply;
@@ -1368,6 +1345,7 @@ class _Bubble extends StatelessWidget {
     this.contactLocalPicPath,
     this.contactPicUrl,
     this.isLatestOutgoing = false,
+    this.canSendNow = true,
     this.reactions = const [],
     this.onReact,
     this.onReply,
@@ -1413,7 +1391,7 @@ class _Bubble extends StatelessWidget {
         // Read receipts intentionally not surfaced: 'read' shows as
         // 'Delivered'.
         final label = switch (message.status) {
-          'pending' => 'Sending…',
+          'pending' => canSendNow ? 'Sending…' : 'Waiting to send',
           'sent' => 'Sent',
           'delivered' || 'read' => 'Delivered',
           _ => null,

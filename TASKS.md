@@ -41,17 +41,18 @@ if a decision is needed.
 - [x] Permission-denial recovery (Bluetooth, location, notifications,
   microphone, camera, photos)
 - [x] Mesh message notifications while the app is in the background
+- [x] Honest Sent / Online / visibility states
 
 ## Next, in order
 
-- [ ] Honest Sent / Online / visibility states everywhere (audit all
-  status labels against real delivery/presence). Found: "Visible to
-  others" off still advertises over Bluetooth LE (only Nearby Connections
-  stops), and the choice is forgotten on restart
 - [ ] iOS push + call code prep (APNs entitlements/config placeholders,
   CallKit/PushKit wiring ready for brother's Apple account; no secrets).
   Found: on iPhone a message that arrives by both Bluetooth and push is
   announced twice (Android merges them)
+- [ ] Group messages look sent at once: show waiting/failed, have the
+  server confirm them, and keep unsent ones across an app restart
+- [ ] Bluetooth messages: show "Delivered" from a receipt that can't be
+  faked, and resend through the server if none comes
 - [ ] Android's permanent mesh notification still says "BitChat"; rename
   it to Reach
 - [ ] Update app server URL constants to new Render host

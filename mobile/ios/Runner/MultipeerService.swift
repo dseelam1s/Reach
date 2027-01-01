@@ -29,7 +29,8 @@ class MultipeerService: NSObject {
 
     // MARK: - Lifecycle
 
-    func start(pubkey: String) -> Bool {
+    /// advertise = false: look for others without announcing this phone.
+    func start(pubkey: String, advertise: Bool) -> Bool {
         guard !isRunning else { return true }
 
         // UUID as displayName (stays within 63-byte limit); pubkey goes in discoveryInfo
@@ -39,13 +40,15 @@ class MultipeerService: NSObject {
         session = MCSession(peer: myPeerID, securityIdentity: nil, encryptionPreference: .none)
         session?.delegate = self
 
-        advertiser = MCNearbyServiceAdvertiser(
-            peer: myPeerID,
-            discoveryInfo: ["pk": pubkey],
-            serviceType: Self.serviceType
-        )
-        advertiser?.delegate = self
-        advertiser?.startAdvertisingPeer()
+        if advertise {
+            advertiser = MCNearbyServiceAdvertiser(
+                peer: myPeerID,
+                discoveryInfo: ["pk": pubkey],
+                serviceType: Self.serviceType
+            )
+            advertiser?.delegate = self
+            advertiser?.startAdvertisingPeer()
+        }
 
         browser = MCNearbyServiceBrowser(peer: myPeerID, serviceType: Self.serviceType)
         browser?.delegate = self

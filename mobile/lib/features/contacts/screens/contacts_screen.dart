@@ -1041,7 +1041,7 @@ class _ContactsTabState extends State<_ContactsTab> {
             if (isNearby) ...[
               Container(
                 width: 8, height: 8,
-                decoration: const BoxDecoration(shape: BoxShape.circle, color: AppColors.online),
+                decoration: const BoxDecoration(shape: BoxShape.circle, color: AppColors.coral),
               ),
               const SizedBox(width: 10),
             ],
@@ -1165,7 +1165,7 @@ class _ContactsTabState extends State<_ContactsTab> {
               width: 14, height: 14,
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
-                color: AppColors.online,
+                color: AppColors.coral,
                 border: Border.all(color: Theme.of(context).scaffoldBackgroundColor, width: 2),
               ),
             ),

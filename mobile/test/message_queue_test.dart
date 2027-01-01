@@ -32,7 +32,13 @@ class _FakeMesh implements BitChatService {
   @override
   Set<String> nearbyPubkeys = {};
   @override
-  bool get hasAnyBleConnection => nearbyPubkeys.isNotEmpty;
+  bool get hasAnyBleConnection => reachablePubkeys.isNotEmpty;
+  Set<String> hidden = {};
+  @override
+  Set<String> get reachablePubkeys => {...nearbyPubkeys, ...hidden};
+  bool discoverable = true;
+  @override
+  Future<void> setDiscoverable(bool on) async => discoverable = on;
   final sent = <Message>[];
   final nearby = StreamController<Set<String>>.broadcast();
   final incoming = StreamController<Message>.broadcast();
@@ -63,11 +69,13 @@ class _FakeMesh implements BitChatService {
 
 class _FakeSocket implements SignalingService {
   final sent = <Map<String, dynamic>>[];
+  void Function(String messageId)? ack; // the server's confirmation
   @override
   bool get isConnected => true;
   @override
   bool send(Map<String, dynamic> payload) {
     sent.add(payload);
+    if (payload['type'] == 'dm') ack?.call(payload['messageId'] as String);
     return true;
   }
 
@@ -92,6 +100,7 @@ void main() {
   late int uploads;
   late List<Map<String, dynamic>> restSent;
   late Map<String, Map<String, dynamic>> serverPeers;
+  late bool isPublic;
   late _FakeMesh mesh;
   late _FakeSocket socket;
   late MessageService service;
@@ -120,6 +129,14 @@ void main() {
       }
       return http.Response(
           jsonEncode({'peers': serverPeers.values.toList()}), 200);
+    }
+    if (path.endsWith('profile/')) {
+      if (!serverAccepts) return http.Response('{}', 500);
+      isPublic = (jsonDecode(req.body) as Map)['is_public'] as bool;
+      return http.Response('{}', 200);
+    }
+    if (path.endsWith('profile/me/')) {
+      return http.Response(jsonEncode({'is_public': isPublic}), 200);
     }
     return http.Response('{}', 404);
   }
@@ -166,6 +183,9 @@ void main() {
     uploads = 0;
     restSent = [];
     serverPeers = {};
+    isPublic = true;
+    SharedPreferences.setMockInitialValues({});
+    MessageService.ackTimeout = const Duration(milliseconds: 50);
     mesh = _FakeMesh();
     socket = _FakeSocket();
     await (await db.database).delete('messages');
@@ -179,6 +199,8 @@ void main() {
       dbService: db,
       keyManager: keys,
     );
+    socket.ack = (id) => scheduleMicrotask(() => service
+        .handleWebSocketPayload({'type': 'message_ack', 'messageId': id}));
   });
 
   tearDown(() => service.dispose());
@@ -706,6 +728,131 @@ void main() {
       await service.peerSettings.setBlocked(peer, true);
       await arrive('blocked');
       expect(announced, isEmpty);
+    });
+  });
+
+  group('"Sent" is only said when it is true', () {
+    test('a socket that swallows messages falls back to HTTP', () async {
+      await withServer(() async {
+        service.setSignalingService(socket);
+        socket.ack = null; // half-open: accepts data, nobody answers
+        await start(internet: true);
+        final id = (await service.sendMessage(peer, 'hi'))!;
+        expect(restSent.single['message_id'], id);
+        expect(await status(id), 'sent');
+
+        // The next one doesn't wait for the silent socket again.
+        final tries = socket.sent.length;
+        await service.sendMessage(peer, 'again');
+        expect(socket.sent, hasLength(tries));
+        expect(restSent, hasLength(2));
+      });
+    });
+
+    test('unconfirmed by the server means still waiting', () async {
+      await withServer(() async {
+        service.setSignalingService(socket);
+        socket.ack = null;
+        serverAccepts = false;
+        await start(internet: true);
+        final id = (await service.sendMessage(peer, 'hi'))!;
+        expect(await status(id), 'pending');
+      });
+    });
+
+    test('a late confirmation never undoes "delivered"', () async {
+      await withServer(() async {
+        await seed('d1', status: 'delivered');
+        await start(internet: true);
+        final seen = <String>[];
+        final sub = service.messageStream.listen((m) => seen.add(m.status));
+        await service.handleWebSocketPayload(
+            {'type': 'message_ack', 'messageId': 'd1'});
+        await settle();
+        expect(await status('d1'), 'delivered');
+        expect(seen, ['delivered']);
+        await sub.cancel();
+      });
+    });
+
+    test('carried by a stranger, it still goes to the server later', () async {
+      await withServer(() async {
+        mesh.isActive = true;
+        mesh.nearbyPubkeys = {'stranger'};
+        await start(internet: false);
+        final id = (await service.sendMessage(peer, 'hi'))!;
+        expect(mesh.sent.map((m) => m.id), [id]);
+        expect(await status(id), 'pending');
+        service.retryPendingMessages();
+        await settle();
+        expect(mesh.sent, hasLength(1)); // not handed over again and again
+
+        await start(internet: true);
+        expect(restSent.single['message_id'], id);
+        expect(await status(id), 'sent');
+      });
+    });
+
+    test('out of their range it is queued, not failed', () async {
+      await withServer(() async {
+        mesh.isActive = true;
+        mesh.nearbyPubkeys = {'stranger'};
+        await seed('q1', age: 600);
+        await start(internet: false);
+        expect(await status('q1'), 'pending');
+      });
+    });
+  });
+
+  group('visibility', () {
+    test('is remembered, and reaches the server when it can', () async {
+      await withServer(() async {
+        serverAccepts = false;
+        await start(internet: true);
+        await service.visibility.setVisible(false);
+        expect(mesh.discoverable, isFalse);
+        expect(service.visibility.synced, isFalse);
+
+        mesh.discoverable = true; // app restarted
+        await start(internet: true);
+        expect(mesh.discoverable, isFalse);
+
+        serverAccepts = true;
+        await service.visibility.sync();
+        expect(isPublic, isFalse);
+        expect(service.visibility.synced, isTrue);
+      });
+    });
+
+    test('a restored account stays hidden', () async {
+      await withServer(() async {
+        isPublic = false;
+        await start(internet: true);
+        expect(mesh.discoverable, isTrue);
+        await service.visibility.sync();
+        expect(mesh.discoverable, isFalse);
+      });
+    });
+
+    test('hidden people get their messages but are not shown', () async {
+      await withServer(() async {
+        mesh.isActive = true;
+        await start(internet: false);
+        await seed('h1');
+        mesh.hidden = {peer};
+        mesh.nearby.add({});
+        await settle();
+        expect(service.nearbyUsers, isEmpty);
+        expect(mesh.sent.map((m) => m.id), ['h1']);
+        expect(await status('h1'), 'sent');
+      });
+    });
+
+    test('the Wi-Fi mesh name carries the request to stay hidden', () {
+      expect(meshName(peer, hidden: false), peer);
+      expect(parseMeshName(peer), (pubkey: peer, hidden: false));
+      expect(parseMeshName(meshName(peer, hidden: true)),
+          (pubkey: peer, hidden: true));
     });
   });
 

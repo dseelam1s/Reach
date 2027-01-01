@@ -36,7 +36,8 @@ class BleGattService(private val context: Context) {
         onDeviceDisconnected = onDisconnected
     }
 
-    fun start(): Boolean {
+    /** advertise = false: accept and send messages, but don't announce this phone. */
+    fun start(advertise: Boolean): Boolean {
         bluetoothManager = context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
         val adapter = bluetoothManager?.adapter ?: return false
         if (!adapter.isEnabled) return false
@@ -45,7 +46,7 @@ class BleGattService(private val context: Context) {
 
         return try {
             startGattServer()
-            startAdvertising()
+            if (advertise) startAdvertising()
             true
         } catch (e: SecurityException) {
             Log.e(TAG, "Permission denied: ${e.message}")
