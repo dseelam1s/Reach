@@ -5,6 +5,7 @@ from rest_framework.response import Response
 
 from bitchat.models import BitChatIdentity
 from apps.common import identity_or_404
+from apps.safety.rules import is_blocked, is_muted
 from .serializers import PushTokenRequestSerializer
 from .firebase_utils import send_push
 
@@ -56,6 +57,12 @@ def notify(request):
 
     # Use authenticated user's pubkey — never trust client-provided sender identity
     sender_pubkey = request.user.username
+
+    if is_blocked(recipient_pubkey, sender_pubkey):
+        return Response({'ok': True})
+    # Mute silences messages only — calls still ring.
+    if notification_type != 'call' and is_muted(recipient_pubkey, sender_pubkey):
+        return Response({'ok': True})
 
     if notification_type == 'call':
         title = 'Incoming Call'

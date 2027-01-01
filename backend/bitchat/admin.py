@@ -1,5 +1,5 @@
 from django.contrib import admin
-from .models import AuthChallenge, BitChatIdentity, RestoreAttempt
+from .models import AuthChallenge, BitChatIdentity, RestoreAttempt, UserReport
 
 
 @admin.register(BitChatIdentity)
@@ -22,6 +22,15 @@ class BitChatIdentityAdmin(admin.ModelAdmin):
         return bool(obj.push_token_fcm or obj.push_token_apns)
     has_push_token.boolean = True
     has_push_token.short_description = 'Push'
+
+
+@admin.register(UserReport)
+class UserReportAdmin(admin.ModelAdmin):
+    list_display = ['created_at', 'reason', 'reported_pubkey', 'reviewed']
+    list_filter = ['reviewed', 'reason', 'created_at']
+    list_editable = ['reviewed']
+    search_fields = ['reported_pubkey', 'details']
+    readonly_fields = ['reporter_pubkey', 'reported_pubkey', 'reason', 'details', 'created_at']
 
 
 @admin.register(AuthChallenge)

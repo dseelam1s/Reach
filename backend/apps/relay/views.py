@@ -5,6 +5,7 @@ from rest_framework.response import Response
 
 from bitchat.models import BitChatIdentity, PendingMessage
 from apps.push.firebase_utils import send_push
+from apps.safety.rules import is_blocked, is_muted
 from .serializers import RelayMessageSerializer
 
 
@@ -24,6 +25,9 @@ def relay_message(request):
 
     data = serializer.validated_data
 
+    if is_blocked(data['receiver_pubkey'], data['sender_pubkey']):
+        return Response({'ok': True})
+
     _, created = PendingMessage.objects.get_or_create(
         message_id=data['message_id'],
         defaults={
@@ -35,7 +39,7 @@ def relay_message(request):
         },
     )
 
-    if created:
+    if created and not is_muted(data['receiver_pubkey'], data['sender_pubkey']):
         try:
             identity    = BitChatIdentity.objects.get(pubkey=data['receiver_pubkey'])
             sender_name = data.get('sender_name') or 'Someone'

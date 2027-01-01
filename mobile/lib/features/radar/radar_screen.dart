@@ -266,16 +266,22 @@ class _RadarScreenState extends State<RadarScreen>
     return '#${Contact.shortIdFor(pubkey)}';
   }
 
+  bool _isBlocked(String pubkey) =>
+      widget.messageService.peerSettings.isBlocked(pubkey);
+
   List<_RadarPeer> _buildPeers() {
     final peers = <_RadarPeer>[];
     for (final pubkey in _nearby) {
+      if (_isBlocked(pubkey)) continue;
       peers.add(_RadarPeer(pubkey: pubkey, name: _nameFor(pubkey), live: true));
     }
     // History peers: seen before, not in range now. Cap to keep the field calm.
     var added = 0;
     for (final row in _history) {
       final pubkey = row['pubkey'] as String? ?? '';
-      if (pubkey.isEmpty || _nearby.contains(pubkey)) continue;
+      if (pubkey.isEmpty || _nearby.contains(pubkey) || _isBlocked(pubkey)) {
+        continue;
+      }
       peers.add(_RadarPeer(
         pubkey: pubkey,
         name: _nameFor(pubkey, fallback: row['displayName'] as String?),
@@ -458,7 +464,7 @@ class _RadarScreenState extends State<RadarScreen>
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final peers = _buildPeers();
-    final liveCount = _nearby.length;
+    final liveCount = _nearby.where((p) => !_isBlocked(p)).length;
 
     return Scaffold(
       appBar: AppBar(

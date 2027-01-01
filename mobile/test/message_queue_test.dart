@@ -15,6 +15,7 @@ import 'package:bitchat_messenger/core/database_service.dart';
 import 'package:bitchat_messenger/core/key_manager.dart';
 import 'package:bitchat_messenger/core/nip44.dart';
 import 'package:bitchat_messenger/core/nostr_service.dart';
+import 'package:bitchat_messenger/core/peer_settings_service.dart';
 import 'package:bitchat_messenger/core/server_service.dart';
 import 'package:bitchat_messenger/core/signaling_service.dart';
 import 'package:bitchat_messenger/features/chat/models/message.dart';
@@ -34,9 +35,10 @@ class _FakeMesh implements BitChatService {
   bool get hasAnyBleConnection => nearbyPubkeys.isNotEmpty;
   final sent = <Message>[];
   final nearby = StreamController<Set<String>>.broadcast();
+  final incoming = StreamController<Message>.broadcast();
 
   @override
-  Stream<Message> get messageStream => const Stream.empty();
+  Stream<Message> get messageStream => incoming.stream;
   @override
   Stream<Message> get relayToNostrStream => const Stream.empty();
   @override
@@ -89,6 +91,7 @@ void main() {
   late bool serverAccepts;
   late int uploads;
   late List<Map<String, dynamic>> restSent;
+  late Map<String, Map<String, dynamic>> serverPeers;
   late _FakeMesh mesh;
   late _FakeSocket socket;
   late MessageService service;
@@ -107,6 +110,16 @@ void main() {
     if (path.endsWith('messages/send/')) {
       restSent.add(jsonDecode(req.body) as Map<String, dynamic>);
       return http.Response('{}', serverAccepts ? 200 : 500);
+    }
+    if (path.endsWith('peers/')) {
+      if (!serverAccepts) return http.Response('{}', 500);
+      if (req.method == 'POST') {
+        final row = jsonDecode(req.body) as Map<String, dynamic>;
+        serverPeers[row['pubkey'] as String] = row;
+        return http.Response('{"ok":true}', 200);
+      }
+      return http.Response(
+          jsonEncode({'peers': serverPeers.values.toList()}), 200);
     }
     return http.Response('{}', 404);
   }
@@ -152,10 +165,12 @@ void main() {
     serverAccepts = true;
     uploads = 0;
     restSent = [];
+    serverPeers = {};
     mesh = _FakeMesh();
     socket = _FakeSocket();
     await (await db.database).delete('messages');
     await (await db.database).delete('contacts');
+    await (await db.database).delete('peer_settings');
     final keys = KeyManager();
     await keys.loadKeys(myKey, me);
     service = MessageService(
@@ -498,6 +513,130 @@ void main() {
         await seed('p3', to: placeholder, status: 'failed');
         await service.retryMessage('p3');
         expect(await status('p3'), 'pending');
+      });
+    });
+  });
+
+  group('block and mute', () {
+    Future<void> receive(String id) async =>
+        service.handleWebSocketPayload({
+          'type': 'dm',
+          'messageId': id,
+          'senderPubkey': peer,
+          'encryptedContent': await Nip44().encrypt(peerKey, me, 'hi'),
+          'timestamp': ago(1),
+          'messageType': 'text',
+        });
+
+    test('a blocked person reaches me on no path, and learns nothing',
+        () async {
+      await withServer(() async {
+        service.setSignalingService(socket);
+        await start(internet: true);
+        await seed('unread', from: peer, to: me);
+        await service.peerSettings.setBlocked(peer, true);
+        await settle();
+
+        await receive('ws');
+        mesh.incoming.add(Message(
+          id: 'ble',
+          senderPubkey: peer,
+          receiverPubkey: me,
+          content: 'hi',
+          timestamp: ago(1),
+          transport: 'bitchat',
+        ));
+        await service.markAsRead(peer);
+        await settle();
+
+        expect(await db.getMessage('ws'), isNull);
+        expect(await db.getMessage('ble'), isNull);
+        expect(socket.sent, isEmpty); // no delivery or read receipt
+      });
+    });
+
+    test('a blocked person is not shown as nearby', () async {
+      await withServer(() async {
+        mesh.nearbyPubkeys = {peer, 'other'};
+        await service.peerSettings.setBlocked(peer, true);
+        expect(service.nearbyUsers, {'other'});
+        final next = service.nearbyChangedStream.first;
+        mesh.nearby.add({peer, 'other'});
+        expect(await next, {'other'});
+      });
+    });
+
+    test('queued messages wait while blocked and go out after unblocking',
+        () async {
+      await withServer(() async {
+        await start(internet: true);
+        await service.peerSettings.setBlocked(peer, true);
+        await seed('q1');
+        service.retryPendingMessages();
+        await settle();
+        expect(restSent, isEmpty);
+
+        await service.peerSettings.setBlocked(peer, false);
+        await receive('after');
+        service.retryPendingMessages();
+        await settle();
+        expect(restSent.single['message_id'], 'q1');
+        expect(await db.getMessage('after'), isNotNull);
+      });
+    });
+
+    test('changes made offline survive a restart and reach the server later',
+        () async {
+      await withServer(() async {
+        serverAccepts = false;
+        await service.peerSettings.setBlocked(peer, true);
+        await service.peerSettings
+            .setMutedUntil(peer, PeerSettingsService.mutedForever);
+        await service.peerSettings.sync();
+        expect(serverPeers, isEmpty);
+
+        final restarted = PeerSettingsService(db);
+        await restarted.load();
+        expect(restarted.isBlocked(peer), isTrue);
+        expect(restarted.isMuted(peer), isTrue);
+
+        // An outdated server copy must not undo the local change.
+        serverAccepts = true;
+        serverPeers[peer] = {
+          'pubkey': peer, 'blocked': false, 'muted_until': 0 //
+        };
+        await restarted.sync();
+        expect(serverPeers[peer]!['blocked'], isTrue);
+        expect(restarted.isBlocked(peer), isTrue);
+      });
+    });
+
+    test('a block never lapses while settings are being synced', () async {
+      await withServer(() async {
+        await service.peerSettings.setBlocked(peer, true);
+        var lapsed = false;
+        var done = false;
+        final sync = Future.wait([
+          service.peerSettings.sync(),
+          service.peerSettings.load(),
+        ]).whenComplete(() => done = true);
+        while (!done) {
+          lapsed |= !service.peerSettings.isBlocked(peer);
+          await Future<void>.delayed(Duration.zero);
+        }
+        await sync;
+        expect(lapsed, isFalse);
+      });
+    });
+
+    test('a new phone gets the settings back from the server', () async {
+      await withServer(() async {
+        serverPeers[peer] = {
+          'pubkey': peer, 'blocked': true, 'muted_until': ago(60) //
+        };
+        await service.peerSettings.sync();
+        expect(service.peerSettings.isBlocked(peer), isTrue);
+        expect(service.peerSettings.isMuted(peer), isFalse); // ran out
       });
     });
   });

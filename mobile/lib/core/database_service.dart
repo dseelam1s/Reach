@@ -29,7 +29,7 @@ class DatabaseService {
 
     return await openDatabase(
       path,
-      version: 19,
+      version: 20,
       onCreate: _createDB,
       onUpgrade: _upgradeDB,
     );
@@ -94,6 +94,7 @@ class DatabaseService {
     await _createBleHistoryTable(db);
     await _createGroupsTable(db, fresh: true);
     await _createEmbersTable(db);
+    await _createPeerSettingsTable(db);
   }
 
   /// [fresh] true on _createDB (messages table already has the group columns),
@@ -235,6 +236,74 @@ class DatabaseService {
     if (oldVersion < 19) {
       await _createEmbersTable(db);
     }
+    if (oldVersion < 20) {
+      await _createPeerSettingsTable(db);
+    }
+  }
+
+  // ── Blocked / muted people ────────────────────────────────────────────────
+
+  Future<void> _createPeerSettingsTable(Database db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS peer_settings (
+        pubkey TEXT PRIMARY KEY,
+        blocked INTEGER NOT NULL DEFAULT 0,
+        mutedUntil INTEGER NOT NULL DEFAULT 0,
+        synced INTEGER NOT NULL DEFAULT 0
+      )
+    ''');
+  }
+
+  Future<List<Map<String, dynamic>>> getPeerSettings(
+      {bool unsyncedOnly = false}) async {
+    final db = await database;
+    return db.query('peer_settings', where: unsyncedOnly ? 'synced = 0' : null);
+  }
+
+  Future<void> savePeerSetting(String pubkey,
+      {required bool blocked,
+      required int mutedUntil,
+      required bool synced}) async {
+    final db = await database;
+    await db.insert(
+      'peer_settings',
+      {
+        'pubkey': pubkey,
+        'blocked': blocked ? 1 : 0,
+        'mutedUntil': mutedUntil,
+        'synced': synced ? 1 : 0,
+      },
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+  }
+
+  /// Marks [row] as uploaded, unless it changed again in the meantime.
+  Future<void> markPeerSettingSynced(Map<String, dynamic> row) async {
+    final db = await database;
+    await db.update('peer_settings', {'synced': 1},
+        where: 'pubkey = ? AND blocked = ? AND mutedUntil = ?',
+        whereArgs: [row['pubkey'], row['blocked'], row['mutedUntil']]);
+  }
+
+  /// Applies the server's copy; a local change not uploaded yet wins.
+  Future<void> savePeerSettingFromServer(String pubkey,
+      {required bool blocked, required int mutedUntil}) async {
+    final db = await database;
+    await db.transaction((txn) async {
+      final pending = await txn.query('peer_settings',
+          where: 'pubkey = ? AND synced = 0', whereArgs: [pubkey]);
+      if (pending.isNotEmpty) return;
+      await txn.insert(
+        'peer_settings',
+        {
+          'pubkey': pubkey,
+          'blocked': blocked ? 1 : 0,
+          'mutedUntil': mutedUntil,
+          'synced': 1,
+        },
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
+    });
   }
 
   /// Embers: the ONE moment a user keeps from each burned campfire.

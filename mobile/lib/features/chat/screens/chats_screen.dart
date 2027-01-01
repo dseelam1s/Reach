@@ -1013,6 +1013,20 @@ class _ChatsScreenState extends State<ChatsScreen> {
                               overflow: TextOverflow.ellipsis,
                             ),
                           ),
+                          if (widget.messageService.peerSettings
+                              .isBlocked(contact.pubkey))
+                            const Padding(
+                              padding: EdgeInsets.only(left: 6),
+                              child: Icon(Icons.block,
+                                  size: 15, color: AppColors.textMuted),
+                            )
+                          else if (widget.messageService.peerSettings
+                              .isMuted(contact.pubkey))
+                            const Padding(
+                              padding: EdgeInsets.only(left: 6),
+                              child: Icon(Icons.notifications_off_outlined,
+                                  size: 15, color: AppColors.textMuted),
+                            ),
                           if (hasUnread) ...[
                             const SizedBox(width: 8),
                             _UnreadBadge(count: item.unread),

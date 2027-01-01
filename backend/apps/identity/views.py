@@ -9,7 +9,7 @@ from rest_framework.response import Response
 
 from datetime import timedelta
 
-from bitchat.models import AuthChallenge, BitChatIdentity, RestoreAttempt, UserStatus
+from bitchat.models import AuthChallenge, BitChatIdentity, PeerSetting, RestoreAttempt, UserStatus
 from apps.common import identity_or_404, make_tokens, picture_url
 from .crypto import verify_nostr_event
 from .serializers import (
@@ -294,7 +294,10 @@ def status_batch(request):
         return Response({'detail': 'Invalid payload.'}, status=status.HTTP_400_BAD_REQUEST)
 
     cutoff = timezone.now() - timedelta(hours=24)
-    rows = UserStatus.objects.filter(pubkey__in=pubkeys, updated_at__gte=cutoff)
+    hidden = PeerSetting.objects.filter(
+        peer_pubkey=request.user.username, blocked=True).values('owner_pubkey')
+    rows = UserStatus.objects.filter(
+        pubkey__in=pubkeys, updated_at__gte=cutoff).exclude(pubkey__in=hidden)
     return Response({'statuses': [
         {
             'pubkey': r.pubkey,

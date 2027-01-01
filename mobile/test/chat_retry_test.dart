@@ -4,12 +4,42 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:bitchat_messenger/core/database_service.dart';
+import 'package:bitchat_messenger/core/peer_settings_service.dart';
 import 'package:bitchat_messenger/features/chat/models/message.dart';
 import 'package:bitchat_messenger/features/chat/screens/chat_screen.dart';
 import 'package:bitchat_messenger/features/chat/services/message_service.dart';
 import 'package:bitchat_messenger/features/contacts/models/contact.dart';
 
+class _FakePeerSettings extends ChangeNotifier implements PeerSettingsService {
+  final _blocked = <String>{};
+  int mutedUntil = 0;
+
+  @override
+  bool isBlocked(String pubkey) => _blocked.contains(pubkey);
+  @override
+  bool isMuted(String pubkey) => mutedUntil > 0;
+  @override
+  Future<void> setBlocked(String pubkey, bool blocked) async {
+    blocked ? _blocked.add(pubkey) : _blocked.remove(pubkey);
+    notifyListeners();
+  }
+
+  @override
+  Future<void> setMutedUntil(String pubkey, int until) async {
+    mutedUntil = until;
+    notifyListeners();
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation i) => super.noSuchMethod(i);
+}
+
 class _FakeMessages implements MessageService {
+  @override
+  final _FakePeerSettings peerSettings = _FakePeerSettings();
+  @override
+  void retryPendingMessages() {}
+
   _FakeMessages(this.messages);
   final List<Message> messages;
   final retried = <String>[];
@@ -91,6 +121,65 @@ void main() {
     await tester.pump();
     await tester.tap(retry);
     expect(service.retried, ['broken']);
+
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('block, unblock and mute from the chat menu', (tester) async {
+    final _FakeMessages service = _FakeMessages([msg('hello', 'sent')]);
+    await tester.pumpWidget(MaterialApp(
+      home: ChatScreen(
+        messageService: service,
+        contactPubkey: peer,
+        contactName: 'Peer',
+      ),
+    ));
+    Future<void> settle() async {
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pump(const Duration(milliseconds: 500));
+    }
+
+    Future<void> menu(String item) async {
+      await tester.tap(find.byIcon(Icons.more_vert));
+      await settle();
+      await tester.tap(find.text(item));
+      await settle();
+    }
+
+    await settle();
+    expect(find.byType(TextField), findsOneWidget);
+
+    await menu('Block');
+    expect(find.text('Block Peer?'), findsOneWidget);
+    await tester.tap(find.widgetWithText(TextButton, 'Cancel'));
+    await settle();
+    expect(service.peerSettings.isBlocked(peer), isFalse);
+
+    await menu('Block');
+    await tester.tap(find.widgetWithText(TextButton, 'Block'));
+    await settle();
+    expect(service.peerSettings.isBlocked(peer), isTrue);
+    expect(find.byType(TextField), findsNothing);
+    expect(find.text('You blocked Peer'), findsOneWidget);
+
+    await tester.tap(find.widgetWithText(TextButton, 'Unblock'));
+    await settle();
+    expect(find.byType(TextField), findsOneWidget);
+
+    await menu('Mute');
+    await tester.tap(find.text('Always'));
+    await settle();
+    expect(service.peerSettings.mutedUntil, PeerSettingsService.mutedForever);
+    await menu('Unmute');
+    expect(service.peerSettings.mutedUntil, 0);
+
+    await menu('Report');
+    final send = find.widgetWithText(TextButton, 'Send report');
+    expect(tester.widget<TextButton>(send).onPressed, isNull);
+    await tester.tap(find.text('Spam'));
+    await settle();
+    expect(tester.widget<TextButton>(send).onPressed, isNotNull);
 
     await tester.pumpWidget(const SizedBox());
   });

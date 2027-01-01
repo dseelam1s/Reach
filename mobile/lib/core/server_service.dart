@@ -625,6 +625,31 @@ class ServerService {
     return _get('profile/me/', authenticated: true);
   }
 
+  // ── Safety ───────────────────────────────────────────────────────────────
+
+  Future<bool> savePeerSetting(String pubkey,
+      {required bool blocked, required int mutedUntil}) async {
+    final result = await _post(
+        'peers/',
+        {'pubkey': pubkey, 'blocked': blocked, 'muted_until': mutedUntil},
+        authenticated: true);
+    return result != null;
+  }
+
+  /// My blocked/muted people, or null if the server can't be reached.
+  Future<List<Map<String, dynamic>>?> fetchPeerSettings() async {
+    final result = await _get('peers/', authenticated: true);
+    return (result?['peers'] as List<dynamic>?)?.cast<Map<String, dynamic>>();
+  }
+
+  /// Report someone for abuse. [reason] is one of the keys the server knows.
+  Future<bool> reportUser(String pubkey, String reason, String details) async {
+    final result = await _post('report/',
+        {'pubkey': pubkey, 'reason': reason, 'details': details},
+        authenticated: true);
+    return result != null;
+  }
+
   // ── Discovery: search ────────────────────────────────────────────────────
 
   /// Search public profiles by display_name or short_id. Returns up to 20 results.

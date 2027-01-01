@@ -17,6 +17,7 @@ import 'package:bitchat_messenger/core/server_service.dart';
 import 'package:bitchat_messenger/features/profile/services/profile_picture_cache_service.dart';
 import 'package:bitchat_messenger/features/contacts/models/contact.dart';
 import 'package:bitchat_messenger/features/campfire/screens/ember_shelf_screen.dart';
+import 'package:bitchat_messenger/features/safety/safety_ui.dart';
 
 // ── Profile Screen (Tab: Me) ──────────────────────────────────────────────────
 
@@ -827,6 +828,14 @@ class _SettingsScreenState extends State<_SettingsScreen> {
                 : const Icon(Icons.warning_amber_rounded, size: 16, color: Colors.amber),
             onTap: () => _showBackupDialog(isUpdate: _backupActive),
           ),
+          const Divider(height: 1, indent: 20),
+          _tile(Icons.block, 'Blocked People', onTap: () => Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => BlockedPeopleScreen(
+                      messageService: widget.messageService),
+                ),
+              )),
 
           const SizedBox(height: 24),
 

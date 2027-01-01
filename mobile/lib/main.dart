@@ -437,6 +437,8 @@ class _AppInitializerState extends State<AppInitializer>
       }
       callService.setMyName(keyManager.username);
       _callService = callService;
+      callService.isBlocked = messageService.peerSettings.isBlocked;
+      await messageService.peerSettings.load(); // before the socket connects
 
       // Wire SignalingService into MessageService for real-time send + receive
       messageService.setSignalingService(signalingService);
@@ -572,6 +574,7 @@ class _AppInitializerState extends State<AppInitializer>
           displayName: keyManager.username ?? '',
           onAuthenticated: () => signalingService.connect(),
         ).then((_) async {
+          await messageService.peerSettings.sync();
           await messageService.fetchMissedServerMessages();
           messageService.retryPendingMessages();
         });
@@ -592,6 +595,9 @@ class _AppInitializerState extends State<AppInitializer>
             signalingService.connect();
           },
         ).then((_) async {
+          // Blocks first, so a new phone filters what it's about to fetch.
+          await messageService.peerSettings.sync();
+
           // Full registration done — catch up on missed messages.
           await messageService.fetchMissedServerMessages();
           messageService.retryPendingMessages();

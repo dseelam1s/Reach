@@ -6,6 +6,7 @@ from rest_framework.response import Response
 
 from bitchat.models import BitChatIdentity, ConnectionRequest
 from apps.common import identity_or_404, picture_url
+from apps.safety.rules import is_blocked
 
 
 def _profile_data(pubkey):
@@ -43,7 +44,8 @@ def connection_request_send(request):
         return Response({'detail': 'Cannot connect to yourself.'}, status=status.HTTP_400_BAD_REQUEST)
 
     # Check target user exists and is public
-    if not BitChatIdentity.objects.filter(pubkey=to_pubkey, is_public=True).exists():
+    if is_blocked(to_pubkey, identity.pubkey) or \
+            not BitChatIdentity.objects.filter(pubkey=to_pubkey, is_public=True).exists():
         return Response({'detail': 'User not found.'}, status=status.HTTP_404_NOT_FOUND)
 
     # Check if already connected (accepted in either direction)

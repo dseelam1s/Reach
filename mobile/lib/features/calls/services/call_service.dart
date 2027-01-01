@@ -140,8 +140,14 @@ class CallService {
 
   // ── Outgoing call ────────────────────────────────────────────────────────
 
+  /// Wired to PeerSettingsService in main.dart.
+  bool Function(String pubkey)? isBlocked;
+
   /// Returns null on success, or an error string if the call can't be started.
   Future<String?> startCall(String remotePubkey, {String? remoteName, bool isVideo = false}) async {
+    if (isBlocked?.call(remotePubkey) == true) {
+      return 'You blocked this person. Unblock them to call.';
+    }
     if (hasActiveCall) return null;
     if (_myPubkey != null && remotePubkey == _myPubkey) return null;
     if (!_signalingService.isConnected) return 'Not connected to server — please wait a moment and try again';
@@ -203,6 +209,8 @@ class CallService {
     required String sdpType,
     bool isVideo = false,
   }) async {
+    if (isBlocked?.call(callerPubkey) == true) return;
+
     // Rate limit: ignore repeated offers from the same caller within 5 seconds
     // (prevents duplicate delivery spam, but allows quick re-dial)
     final lastOffer = _lastCallOfferTime[callerPubkey];

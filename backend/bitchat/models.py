@@ -282,3 +282,51 @@ class UserStatus(models.Model):
     class Meta:
         verbose_name = 'User Status'
         verbose_name_plural = 'User Statuses'
+
+
+class PeerSetting(models.Model):
+    """
+    What one user decided about another: blocked and/or muted.
+    Mute lives on the server because the OS displays message pushes itself —
+    the app gets no chance to suppress them.
+    """
+    owner_pubkey = models.CharField(max_length=128, db_index=True)
+    peer_pubkey  = models.CharField(max_length=128)
+    blocked      = models.BooleanField(default=False)
+    muted_until  = models.BigIntegerField(default=0)  # Unix seconds, 0 = not muted
+    updated_at   = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        unique_together = [('owner_pubkey', 'peer_pubkey')]
+        verbose_name = 'Peer Setting'
+
+    def __str__(self):
+        return f'{self.owner_pubkey[:8]}→{self.peer_pubkey[:8]} blocked={self.blocked}'
+
+
+class UserReport(models.Model):
+    """
+    A user reporting another for abuse. Messages are end-to-end encrypted, so
+    a report holds only what the reporter chose to write. Reviewed in admin.
+    """
+    REASONS = [
+        ('spam',       'Spam'),
+        ('harassment', 'Harassment or bullying'),
+        ('sexual',     'Sexual or inappropriate content'),
+        ('violence',   'Threats or violence'),
+        ('fake',       'Pretending to be someone else'),
+        ('other',      'Something else'),
+    ]
+
+    reporter_pubkey = models.CharField(max_length=128, db_index=True, blank=True)
+    reported_pubkey = models.CharField(max_length=128, db_index=True)
+    reason          = models.CharField(max_length=16, choices=REASONS)
+    details         = models.TextField(blank=True, max_length=1000)
+    reviewed        = models.BooleanField(default=False)
+    created_at      = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = 'User Report'
+
+    def __str__(self):
+        return f'{self.reason}: {self.reported_pubkey[:8]}'

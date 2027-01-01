@@ -14,6 +14,7 @@ import 'package:bitchat_messenger/features/chat/services/message_service.dart';
 import 'package:bitchat_messenger/features/profile/services/profile_sync_service.dart';
 import 'package:bitchat_messenger/features/calls/screens/in_call_screen.dart';
 import 'package:bitchat_messenger/features/contacts/models/contact.dart';
+import 'package:bitchat_messenger/features/safety/safety_ui.dart';
 
 const _kAccent = AppColors.primary;
 const _kMetaGray = Color(0xFF9AA3C8);
@@ -110,6 +111,7 @@ class _ChatScreenState extends State<ChatScreen>
       _syncContactProfile();
       _loadMessages();
     });
+    widget.messageService.peerSettings.addListener(_onPeerSettingsChanged);
     _displayName = widget.contactName;
     _localPicPath = widget.contactProfilePictureLocalPath;
     _syncContactProfile();
@@ -162,6 +164,33 @@ class _ChatScreenState extends State<ChatScreen>
     });
 
     _textController.addListener(_onTextChanged);
+  }
+
+  void _onPeerSettingsChanged() {
+    if (mounted) setState(() {});
+  }
+
+  /// Mute / block / report, from the chat's menu.
+  Future<void> _onSafetyAction(String action, String name) async {
+    final settings = widget.messageService.peerSettings;
+    final peer = _contactPubkey;
+    switch (action) {
+      case 'mute':
+        await showMuteSheet(context, settings, peer);
+      case 'unmute':
+        await settings.setMutedUntil(peer, 0);
+      case 'block':
+        await confirmBlock(context, settings, peer, name);
+      case 'unblock':
+        await settings.setBlocked(peer, false);
+        widget.messageService.retryPendingMessages();
+      case 'report':
+        await showReportDialog(context, settings, peer, name);
+    }
+    final calls = widget.callService;
+    if (settings.isBlocked(peer) && calls?.currentCall?.remotePubkey == peer) {
+      await calls!.endCall();
+    }
   }
 
   void _syncContactProfile() {
@@ -584,6 +613,7 @@ class _ChatScreenState extends State<ChatScreen>
     _scrollController.dispose();
     _rangeSub?.cancel();
     _resolvedSub?.cancel();
+    widget.messageService.peerSettings.removeListener(_onPeerSettingsChanged);
     _sendPulse.dispose();
     _recordTimer?.cancel();
     _recorder.dispose();
@@ -601,6 +631,9 @@ class _ChatScreenState extends State<ChatScreen>
                 : '?';
 
     final isNearby = widget.messageService.nearbyUsers.contains(_contactPubkey);
+    final isBlocked =
+        widget.messageService.peerSettings.isBlocked(_contactPubkey);
+    final isMuted = widget.messageService.peerSettings.isMuted(_contactPubkey);
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
     final cs = theme.colorScheme;
@@ -719,13 +752,17 @@ class _ChatScreenState extends State<ChatScreen>
           ],
         ),
         actions: [
-          if (widget.callService != null && widget.messageService.hasInternet)
+          if (widget.callService != null &&
+              widget.messageService.hasInternet &&
+              !isBlocked)
             IconButton(
               icon: const Icon(Icons.call_outlined, size: 22, color: _kAccent),
               onPressed: () => _showCallPicker(context),
               tooltip: 'Call',
             ),
-          if (widget.callService != null && widget.messageService.hasInternet)
+          if (widget.callService != null &&
+              widget.messageService.hasInternet &&
+              !isBlocked)
             IconButton(
               icon: const Icon(Icons.videocam_outlined, size: 24, color: _kAccent),
               onPressed: () => _showCallPicker(context),
@@ -757,16 +794,42 @@ class _ChatScreenState extends State<ChatScreen>
                   await widget.messageService.deleteConversation(_contactPubkey);
                   if (mounted) Navigator.pop(context);
                 }
+              } else {
+                await _onSafetyAction(value, displayName);
               }
             },
             itemBuilder: (_) => [
+              // Nobody to mute or block until the contact has been found.
+              if (!Contact.isPlaceholder(_contactPubkey))
+                for (final (value, icon, label) in [
+                  isMuted
+                      ? ('unmute', Icons.notifications_outlined, 'Unmute')
+                      : ('mute', Icons.notifications_off_outlined, 'Mute'),
+                  isBlocked
+                      ? ('unblock', Icons.lock_open_outlined, 'Unblock')
+                      : ('block', Icons.block, 'Block'),
+                  ('report', Icons.flag_outlined, 'Report'),
+                ])
+                  PopupMenuItem(
+                    value: value,
+                    child: Row(
+                      children: [
+                        Icon(icon, size: 18),
+                        const SizedBox(width: 10),
+                        Flexible(child: Text(label)),
+                      ],
+                    ),
+                  ),
               const PopupMenuItem(
                 value: 'delete',
                 child: Row(
                   children: [
                     Icon(Icons.delete_outline, size: 18, color: AppColors.error),
                     SizedBox(width: 10),
-                    Text('Delete conversation', style: TextStyle(color: AppColors.error)),
+                    Flexible(
+                      child: Text('Delete conversation',
+                          style: TextStyle(color: AppColors.error)),
+                    ),
                   ],
                 ),
               ),
@@ -970,6 +1033,12 @@ class _ChatScreenState extends State<ChatScreen>
             ),
 
           // ── Input bar ───────────────────────────────────────────────────
+          if (isBlocked)
+            BlockedBar(
+              name: displayName,
+              onUnblock: () => _onSafetyAction('unblock', displayName),
+            )
+          else
           Container(
             color: isDark ? AppColors.darkSurface : Colors.white,
             padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),

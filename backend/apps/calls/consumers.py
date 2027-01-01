@@ -11,6 +11,7 @@ from rest_framework_simplejwt.tokens import AccessToken
 
 from bitchat.models import BitChatIdentity, Group, Message, PendingCallOffer, PendingMessage
 from apps.push.firebase_utils import send_push
+from apps.safety.rules import is_blocked, is_muted
 
 User = get_user_model()
 
@@ -86,6 +87,15 @@ class SignalingConsumer(AsyncWebsocketConsumer):
             await self._fanout_group_message(data)
             return
 
+        # ── Blocked by the recipient ──────────────────────────────────────────
+        # Nothing gets through — messages, receipts or calls. The sender gets
+        # the usual ack so a block can't be told apart from "not seen yet".
+        if recipient_pub and await database_sync_to_async(is_blocked)(
+                recipient_pub, self.pubkey):
+            if msg_type in _STORABLE_TYPES and data.get('messageId'):
+                await self._ack(data['messageId'])
+            return
+
         # ── Real-time message routing ─────────────────────────────────────────
         if msg_type in _MESSAGE_TYPES:
             if not recipient_pub or len(recipient_pub) > 128:
@@ -114,11 +124,7 @@ class SignalingConsumer(AsyncWebsocketConsumer):
                     if saved:
                         await self._push_notify(recipient_pub, sender_name or 'Someone')
 
-                    await self.send(text_data=json.dumps({
-                        'type': 'message_ack',
-                        'messageId': message_id,
-                        'status': 'sent',
-                    }))
+                    await self._ack(message_id)
 
             elif msg_type in ('delivery_receipt', 'read_receipt'):
                 message_id = data.get('messageId', '')
@@ -151,6 +157,13 @@ class SignalingConsumer(AsyncWebsocketConsumer):
             call_id = data.get('callId', '')
             if call_id:
                 await self._delete_call_offer(call_id)
+
+    async def _ack(self, message_id):
+        await self.send(text_data=json.dumps({
+            'type': 'message_ack',
+            'messageId': message_id,
+            'status': 'sent',
+        }))
 
     async def signal_message(self, event):
         await self.send(text_data=json.dumps(event['payload']))
@@ -298,6 +311,8 @@ class SignalingConsumer(AsyncWebsocketConsumer):
     @database_sync_to_async
     def _push_notify(self, receiver_pub, sender_name):
         try:
+            if is_muted(receiver_pub, self.pubkey):
+                return
             identity = BitChatIdentity.objects.get(pubkey=receiver_pub)
             if identity.push_token_fcm:
                 send_push(

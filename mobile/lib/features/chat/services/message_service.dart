@@ -10,6 +10,7 @@ import 'package:bitchat_messenger/core/bounded_set.dart';
 import 'package:bitchat_messenger/core/constants.dart';
 import 'package:bitchat_messenger/core/key_manager.dart';
 import 'package:bitchat_messenger/core/nip44.dart';
+import 'package:bitchat_messenger/core/peer_settings_service.dart';
 import 'package:bitchat_messenger/features/contacts/models/contact.dart';
 import 'package:bitchat_messenger/features/chat/models/message.dart';
 import 'package:bitchat_messenger/core/database_service.dart';
@@ -58,6 +59,9 @@ class MessageService {
         _bitchatService = bitchatService,
         _dbService = dbService,
         _keyManager = keyManager;
+
+  /// People I blocked or muted.
+  late final peerSettings = PeerSettingsService(_dbService);
 
   /// Called when the username changes — wired to ChannelService.setUsername in main.dart.
   void Function(String? username)? onUsernameChanged;
@@ -113,14 +117,19 @@ class MessageService {
     ));
   }
   /// Emits the senderPubkey whenever a typing indicator arrives for us.
-  Stream<Map<String, dynamic>> get typingStream => _bitchatService.typingStream;
+  Stream<Map<String, dynamic>> get typingStream => _bitchatService.typingStream
+      .where((e) => !peerSettings.isBlocked(e['senderPubkey'] as String? ?? ''));
   String get mode => _mode;
   String? get publicKey => _keyManager.publicKey;
   String? get privateKey => _keyManager.privateKey;
   String? get username => _keyManager.username;
   DatabaseService get dbService => _dbService;
-  Set<String> get nearbyUsers => _bitchatService.nearbyPubkeys;
-  Stream<Set<String>> get nearbyChangedStream => _bitchatService.nearbyChangedStream;
+  /// People in Bluetooth range, without the ones I blocked.
+  Set<String> get nearbyUsers => _withoutBlocked(_bitchatService.nearbyPubkeys);
+  Stream<Set<String>> get nearbyChangedStream =>
+      _bitchatService.nearbyChangedStream.map(_withoutBlocked);
+  Set<String> _withoutBlocked(Set<String> pubkeys) =>
+      pubkeys.where((p) => !peerSettings.isBlocked(p)).toSet();
   bool get hasInternet => _hasInternet;
   bool get isSignalingConnected => _signalingService?.isConnected == true;
   bool get hasNearbyDevices => _bitchatService.nearbyPubkeys.isNotEmpty;
@@ -246,6 +255,8 @@ class MessageService {
       return;
     }
 
+    if (peerSettings.isBlocked(payload['senderPubkey'] as String? ?? '')) return;
+
     // ── Ack: server confirms message stored + forwarded ──────────────────────
     if (type == 'message_ack') {
       final messageId = payload['messageId'] as String?;
@@ -344,6 +355,8 @@ class MessageService {
     _meshRelayServerSub?.cancel();
     _deliveryReceiptSub?.cancel();
     _retryTimer?.cancel();
+
+    await peerSettings.load(); // before anything can arrive
 
     _bitchatSub = _bitchatService.messageStream.listen(_onMessageReceived);
     _nearbySub = _bitchatService.nearbyChangedStream.listen(_onNearbyChanged);
@@ -1059,6 +1072,10 @@ class MessageService {
   }
 
   Future<void> _onMessageReceived(Message message) async {
+    // The server already holds back blocked senders; this covers Bluetooth
+    // and anything that was on its way when they were blocked.
+    if (peerSettings.isBlocked(message.senderPubkey)) return;
+
     // ── Step 1: Drop ephemeral types that must never be stored ────────────────
     // Typing indicators are handled by BitChatService via typingStream.
     // If one leaks through here (e.g. old BLE path), drop it silently.
@@ -1431,6 +1448,7 @@ class MessageService {
       }
       // No key to encrypt to yet — stays queued until the contact resolves.
       if (Contact.isPlaceholder(message.receiverPubkey)) return;
+      if (peerSettings.isBlocked(message.receiverPubkey)) return;
 
       // Local media has to be uploaded/chunked — never send the path itself.
       if (message.type == 'image' && _isLocalMedia(message)) {
@@ -1613,6 +1631,7 @@ class MessageService {
 
   Future<void> _sendReadReceipt(String messageId, String senderPubkey) async {
     if (_keyManager.publicKey == null) return;
+    if (peerSettings.isBlocked(senderPubkey)) return;
 
     final receipt = Message(
       id: _keyManager.generateMessageId(),
@@ -1672,6 +1691,7 @@ class MessageService {
     _retryTimer?.cancel();
     _bitchatService.dispose();
     _messageController.close();
+    peerSettings.dispose();
     _contactResolvedController.close();
   }
 }
