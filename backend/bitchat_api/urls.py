@@ -4,10 +4,13 @@ from django.contrib import admin
 from django.urls import include, path
 from rest_framework_simplejwt.views import TokenRefreshView
 
+from apps.s3 import stored_file
+
 urlpatterns = [
     path('admin/', admin.site.urls),
     path('api/v1/bitchat/', include('bitchat.urls')),
     path('api/v1/token/refresh/', TokenRefreshView.as_view(), name='token_refresh'),
+    path('files/<slug:owner_tag>/<slug:folder>/<slug:name>', stored_file, name='stored_file'),
 ]
 
 # Serve uploaded media files in all environments.

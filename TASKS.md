@@ -55,9 +55,13 @@ if a decision is needed.
   groups
 - [x] Chat history backup works at any size, and a new phone can't replace it
   before it has been restored
+- [x] S3-compatible storage for photos, voice notes and profile pictures
+  (`S3_*` settings, see `backend/.env.example`); Cloudinary stays as fallback
 
 ## Next, in order
 
+- [ ] Create the S3 bucket (in Venkateswara's name), set the `S3_*` values on
+  Render, then send a photo and a voice note between two phones
 - [ ] Campfire photos go over Bluetooth unencrypted: use the fire's key, as
   campfire texts do
 - [ ] Texts: someone who captures an encrypted message can send it again under

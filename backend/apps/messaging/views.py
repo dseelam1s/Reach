@@ -157,7 +157,7 @@ def message_status(request):
 @permission_classes([IsAuthenticated])
 def message_media_upload(request):
     """Store a photo or voice note. The app encrypts it first and sends the key
-    inside the encrypted message, so nobody here or at Cloudinary can open it."""
+    inside the encrypted message, so nobody here or at the storage provider can open it."""
     media = request.FILES.get('media')
     if not media:
         return Response({'detail': 'No file provided.'}, status=status.HTTP_400_BAD_REQUEST)
@@ -165,7 +165,8 @@ def message_media_upload(request):
         return Response({'detail': 'File too large (max 5MB).'},
                         status=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE)
     try:
-        url = upload_file(media, folder='media', owner=request.user.username, resource_type='raw')
+        url = upload_file(media, folder='media', owner=request.user.username,
+                          request=request, resource_type='raw')
         return Response({'url': url})
     except Exception:
         return Response({'detail': 'Upload failed. Please try again.'}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)

@@ -86,7 +86,7 @@ class AccountDeleteTests(TransactionTestCase):
     @override_settings(CLOUDINARY_CLOUD_NAME='x')
     def test_uploads_are_tagged_and_deleted(self):
         with patch('cloudinary.uploader.upload', return_value={'secure_url': 'u'}) as up:
-            upload_file(None, folder='media', owner=ALICE)
+            upload_file(None, folder='media', owner=ALICE, request=None)
         tag = up.call_args.kwargs['tags'][0]
         self.assertNotIn(ALICE, tag)
         BitChatIdentity.objects.filter(pubkey=ALICE).update(profile_picture_url=PHOTO)

@@ -164,9 +164,19 @@ SIMPLE_JWT = {
 
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 
+# ── S3-compatible file storage (AWS S3, Cloudflare R2, Backblaze B2, MinIO) ───
+# Used when the bucket and both keys are set. Keep the bucket private.
+# S3_ENDPOINT_URL stays empty for AWS itself.
+S3_ENDPOINT_URL = config('S3_ENDPOINT_URL', default='')
+S3_BUCKET       = config('S3_BUCKET',       default='')
+S3_ACCESS_KEY   = config('S3_ACCESS_KEY',   default='')
+S3_SECRET_KEY   = config('S3_SECRET_KEY',   default='')
+S3_REGION       = config('S3_REGION',       default='') or 'us-east-1'
+
 # ── Cloudinary (file storage for images, audio, profile pictures) ─────────────
 # Set these three env vars in Render dashboard (or .env for local dev).
-# If not set the app falls back to local disk (dev only — not safe for production).
+# With S3 set too, new files go there and here only if that fails.
+# With neither the app falls back to local disk (dev only — not safe for production).
 CLOUDINARY_CLOUD_NAME = config('CLOUDINARY_CLOUD_NAME', default='')
 CLOUDINARY_API_KEY    = config('CLOUDINARY_API_KEY',    default='')
 CLOUDINARY_API_SECRET = config('CLOUDINARY_API_SECRET', default='')

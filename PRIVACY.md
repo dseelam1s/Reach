@@ -25,10 +25,11 @@ don't, and the permissions the app uses.
   Notifications pass through Google's and Apple's push services. They name
   the sender or group, never what was written.
 - If you upload a profile photo, it is stored with our media provider
-  (Cloudinary) and is visible to people you talk to.
+  (Cloudinary or an S3-compatible storage service) and is visible to people
+  you talk to.
 - Photos and voice notes you send, encrypted, with our media provider
-  (Cloudinary). Only the people you sent them to have the key. They stay
-  until you delete your account.
+  (Cloudinary or an S3-compatible storage service). Only the people you sent
+  them to have the key. They stay until you delete your account.
 - Encrypted backups, which we cannot read. Your contacts and recent messages
   are backed up automatically, encrypted on your device with your own key. That
   key is backed up only if you choose to, encrypted with your password.
