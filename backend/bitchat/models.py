@@ -24,6 +24,11 @@ class BitChatIdentity(models.Model):
     # Server stores ciphertext only — cannot decrypt without the user's password.
     encrypted_backup = models.TextField(blank=True)
 
+    # SHA-256 of a value only the backup password can produce. Whoever asks
+    # for the backup must present it, so it can't be taken away and guessed
+    # at offline. Empty = made by an old app version, never handed out.
+    backup_proof_hash = models.CharField(max_length=64, blank=True)
+
     # Optional recovery code — not required for restore (short_id + backup password is enough).
     # Kept for future use if extra security layer is needed.
     # recovery_code = models.CharField(max_length=14, blank=True)
@@ -90,7 +95,7 @@ class AuthChallenge(models.Model):
 class RestoreAttempt(models.Model):
     """
     Rate-limits restore attempts per short_id.
-    Locks out for 1 hour after 5 failed attempts.
+    Locks out for 1 hour after 5 failed attempts, then starts counting afresh.
     """
     short_id = models.CharField(max_length=8, db_index=True)
     attempts = models.IntegerField(default=0)

@@ -1,29 +1,36 @@
 import 'dart:convert';
-import 'dart:math';
-import 'dart:typed_data';
+import 'dart:isolate';
 
 import 'package:cryptography/cryptography.dart';
+import 'package:cryptography/dart.dart';
+import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:bitchat_messenger/core/server_service.dart';
 
-/// Handles client-side encryption of the private key and upload to server.
+/// Backs up the private key on the server, locked with a password.
 ///
-/// The server never sees the plaintext key — only the encrypted blob.
-/// Encryption: PBKDF2-SHA256 (100k iterations) → AES-256-GCM.
-/// Blob format (base64): [16B salt][12B nonce][16B MAC][ciphertext]
+/// The password is stretched once (PBKDF2-SHA256, salted with the short ID)
+/// into a master key, from which two independent keys are made:
+///  * one encrypts the private key (AES-256-GCM) and never leaves the phone;
+///  * one is the "proof" the server asks for before handing the backup out.
+/// So the server can't read the backup, and a stranger can't even fetch it.
+///
+/// Blob format (base64): [12B nonce][16B MAC][ciphertext]
 class BackupService {
   static final BackupService _instance = BackupService._internal();
   factory BackupService() => _instance;
   BackupService._internal();
 
-  static const _prefKey = 'backup_active';
+  // Backups from before the proof existed used 'backup_active'. They can't
+  // be restored any more, so they don't count and the user is asked again.
+  static const _prefKey = 'backup_active_v2';
+  static const _oldPrefKey = 'backup_active';
 
-  final _pbkdf2 = Pbkdf2(
-    macAlgorithm: Hmac.sha256(),
-    iterations: 100000,
-    bits: 256,
-  );
+  /// Changing this makes existing backups unreadable.
+  @visibleForTesting
+  static int iterations = 600000;
+
   final _aesGcm = AesGcm.with256bits();
 
   // ── Status ───────────────────────────────────────────────────────────────
@@ -33,66 +40,90 @@ class BackupService {
     return prefs.getBool(_prefKey) ?? false;
   }
 
-  Future<void> _setBackupActive(bool value) async {
+  /// True if the only backup is an old one that has to be made again.
+  Future<bool> needsNewBackup() async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool(_prefKey, value);
+    return !await isBackupActive() && (prefs.getBool(_oldPrefKey) ?? false);
   }
 
-  // ── Encryption ───────────────────────────────────────────────────────────
-
-  Future<String> _encrypt(String privateKey, String password) async {
-    final salt = Uint8List.fromList(
-      List.generate(16, (_) => Random.secure().nextInt(256)),
-    );
-    final derivedKey = await _pbkdf2.deriveKey(
-      secretKey: SecretKey(utf8.encode(password)),
-      nonce: salt,
-    );
-    final box = await _aesGcm.encrypt(
-      utf8.encode(privateKey),
-      secretKey: derivedKey,
-    );
-    // Concatenate: salt + nonce + MAC + ciphertext
-    final blob = Uint8List.fromList([
-      ...salt,
-      ...box.nonce,
-      ...box.mac.bytes,
-      ...box.cipherText,
-    ]);
-    return base64Encode(blob);
+  Future<void> _setBackupActive() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_prefKey, true);
+    await prefs.remove(_oldPrefKey);
   }
 
-  /// Decrypts a blob. Returns the private key or null if the password is wrong.
-  Future<String?> decrypt(String blob, String password) async {
-    try {
-      final bytes = base64Decode(blob);
-      final salt = bytes.sublist(0, 16);
-      final nonce = bytes.sublist(16, 28);  // 12 bytes
-      final mac = bytes.sublist(28, 44);    // 16 bytes
-      final cipherText = bytes.sublist(44);
+  // ── Keys ─────────────────────────────────────────────────────────────────
 
-      final derivedKey = await _pbkdf2.deriveKey(
+  static Future<({SecretKey key, String proof})> _derive(
+      String password, String shortId) async {
+    final rounds = iterations;
+    // Takes seconds on a phone, so it runs off the UI thread.
+    final master = await Isolate.run(() async {
+      final pbkdf2 = DartPbkdf2(
+        macAlgorithm: Hmac.sha256(),
+        iterations: rounds,
+        bits: 256,
+        pauseFrequency: 0,
+      );
+      final key = await pbkdf2.deriveKey(
         secretKey: SecretKey(utf8.encode(password)),
-        nonce: salt,
+        nonce: utf8.encode('reach-backup-v2:$shortId'),
       );
-      final plaintext = await _aesGcm.decrypt(
-        SecretBox(cipherText, nonce: nonce, mac: Mac(mac)),
-        secretKey: derivedKey,
-      );
-      return utf8.decode(plaintext);
-    } catch (_) {
-      return null; // wrong password or corrupted blob
-    }
+      return key.extractBytes();
+    });
+    Future<List<int>> expand(String use) async => (await Hmac.sha256()
+            .calculateMac(utf8.encode(use), secretKey: SecretKey(master)))
+        .bytes;
+    final proof = await expand('proof');
+    return (
+      key: SecretKey(await expand('encryption')),
+      proof: proof.map((b) => b.toRadixString(16).padLeft(2, '0')).join(),
+    );
   }
 
   // ── Backup ───────────────────────────────────────────────────────────────
 
-  /// Encrypts the private key and uploads to server.
-  /// Returns true on success, false if server unreachable.
-  Future<bool> backupToServer(String privateKey, String password) async {
-    final blob = await _encrypt(privateKey, password);
-    final success = await ServerService().backupEncryptedKey(blob);
-    if (success) await _setBackupActive(true);
+  /// Encrypts the private key and uploads it. False if that didn't work.
+  Future<bool> backupToServer(
+      String privateKey, String shortId, String password) async {
+    final keys = await _derive(password, shortId);
+    final box = await _aesGcm.encrypt(utf8.encode(privateKey),
+        secretKey: keys.key);
+    final blob =
+        base64Encode([...box.nonce, ...box.mac.bytes, ...box.cipherText]);
+    final success =
+        await ServerService().backupEncryptedKey(blob, keys.proof);
+    if (success) await _setBackupActive();
     return success;
+  }
+
+  // ── Restore ──────────────────────────────────────────────────────────────
+
+  /// Returns the private key, or a message for the user.
+  Future<({String? privateKey, String? error})> restoreFromServer(
+      String shortId, String password) async {
+    final keys = await _derive(password, shortId);
+    final res = await ServerService().restoreEncryptedKey(shortId, keys.proof);
+    final error = switch (res.status) {
+      200 => null,
+      403 => 'Wrong ID or password, or there is no backup for #$shortId.',
+      409 => 'This backup was made with an old version of Reach. Open Reach '
+          'on your old phone and back up your key again.',
+      429 => 'Too many wrong tries. Wait a while, then try again.',
+      _ => 'Can\'t reach the server. Check your connection and try again.',
+    };
+    if (error != null) return (privateKey: null, error: error);
+    try {
+      final bytes = base64Decode(res.blob!);
+      final plain = await _aesGcm.decrypt(
+        SecretBox(bytes.sublist(28),
+            nonce: bytes.sublist(0, 12), mac: Mac(bytes.sublist(12, 28))),
+        secretKey: keys.key,
+      );
+      await _setBackupActive();
+      return (privateKey: utf8.decode(plain), error: null);
+    } catch (_) {
+      return (privateKey: null, error: 'This backup is damaged.');
+    }
   }
 }

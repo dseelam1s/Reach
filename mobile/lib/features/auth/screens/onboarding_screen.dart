@@ -3,7 +3,6 @@ import 'package:bitchat_messenger/core/theme.dart';
 import 'package:bitchat_messenger/core/key_manager.dart';
 import 'package:bitchat_messenger/features/contacts/models/contact.dart';
 import 'package:bitchat_messenger/features/profile/services/backup_service.dart';
-import 'package:bitchat_messenger/core/server_service.dart';
 
 class OnboardingScreen extends StatefulWidget {
   final KeyManager keyManager;
@@ -435,8 +434,8 @@ class _RestoreViewState extends State<_RestoreView> {
       setState(() => _error = 'Enter a valid 8-digit short ID.');
       return;
     }
-    if (password.length < 4) {
-      setState(() => _error = 'Password must be at least 4 characters.');
+    if (password.isEmpty) {
+      setState(() => _error = 'Enter your backup password.');
       return;
     }
 
@@ -445,20 +444,13 @@ class _RestoreViewState extends State<_RestoreView> {
       _error = null;
     });
 
-    final blob = await ServerService().restoreEncryptedKey(shortId);
-    if (blob == null) {
-      setState(() {
-        _loading = false;
-        _error = 'No backup found for #$shortId. Check your short ID.';
-      });
-      return;
-    }
-
-    final privateKey = await BackupService().decrypt(blob, password);
+    final result = await BackupService().restoreFromServer(shortId, password);
+    if (!mounted) return;
+    final privateKey = result.privateKey;
     if (privateKey == null) {
       setState(() {
         _loading = false;
-        _error = 'Wrong password. Try again.';
+        _error = result.error;
       });
       return;
     }

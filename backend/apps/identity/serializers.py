@@ -25,7 +25,9 @@ class RegisterRequestSerializer(serializers.Serializer):
 
 class RestoreRequestSerializer(serializers.Serializer):
     short_id = serializers.CharField(min_length=8, max_length=8)
+    proof    = serializers.RegexField(r'^[0-9a-f]{64}$')
 
 
 class BackupRequestSerializer(serializers.Serializer):
     encrypted_backup = serializers.CharField()
+    proof            = serializers.RegexField(r'^[0-9a-f]{64}$')

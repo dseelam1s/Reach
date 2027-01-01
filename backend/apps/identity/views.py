@@ -1,6 +1,8 @@
+import hashlib
 import secrets
 
 from django.contrib.auth import get_user_model
+from django.db import transaction
 from django.utils import timezone
 from rest_framework import status
 from rest_framework.decorators import api_view, permission_classes
@@ -170,39 +172,59 @@ def backup(request):
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
     identity.encrypted_backup = serializer.validated_data['encrypted_backup']
-    identity.save(update_fields=['encrypted_backup', 'updated_at'])
+    identity.backup_proof_hash = _hash_proof(serializer.validated_data['proof'])
+    identity.save(update_fields=['encrypted_backup', 'backup_proof_hash', 'updated_at'])
     return Response({'detail': 'Backup stored.'})
 
 
 @api_view(['POST'])
 @permission_classes([AllowAny])
 def restore(request):
-    """Retrieve encrypted backup by short_id (no auth — key is gone on reinstall)."""
+    """Hand out the encrypted key backup to someone who knows its password.
+
+    There is no login here: the key is what's being restored. The caller
+    proves it has the password without revealing it (see backup_proof_hash).
+    """
     serializer = RestoreRequestSerializer(data=request.data)
     if not serializer.is_valid():
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
-
     short_id = serializer.validated_data['short_id']
-    attempt, _ = RestoreAttempt.objects.get_or_create(short_id=short_id)
-    if attempt.is_locked:
-        return Response({'detail': 'Too many attempts. Try again later.'}, status=status.HTTP_429_TOO_MANY_REQUESTS)
+    refused = Response({'detail': 'Wrong ID or password, or no backup.'},
+                       status=status.HTTP_403_FORBIDDEN)
 
-    try:
-        identity = BitChatIdentity.objects.get(short_id=short_id)
-    except BitChatIdentity.DoesNotExist:
-        attempt.attempts += 1
-        if attempt.attempts >= 5:
-            attempt.locked_until = timezone.now() + timezone.timedelta(hours=1)
-        attempt.save()
-        return Response({'detail': 'Short ID not found.'}, status=status.HTTP_404_NOT_FOUND)
+    with transaction.atomic():
+        # The row lock makes parallel guesses queue up and be counted.
+        identity = BitChatIdentity.objects.select_for_update().filter(
+            short_id=short_id).first()
+        if identity is None or not identity.encrypted_backup:
+            return refused
+        if not identity.backup_proof_hash:
+            return Response({'detail': 'backup_outdated'}, status=status.HTTP_409_CONFLICT)
 
-    if not identity.encrypted_backup:
-        return Response({'detail': 'No backup found.'}, status=status.HTTP_404_NOT_FOUND)
+        attempt = RestoreAttempt.objects.filter(short_id=short_id).first() \
+            or RestoreAttempt(short_id=short_id)
+        if attempt.is_locked:
+            return Response({'detail': 'Too many attempts. Try again later.'},
+                            status=status.HTTP_429_TOO_MANY_REQUESTS)
+        if attempt.locked_until:  # the lock ran out
+            attempt.locked_until = None
+            attempt.attempts = 0
 
-    attempt.attempts = 0
-    attempt.locked_until = None
-    attempt.save()
+        proof_hash = _hash_proof(serializer.validated_data['proof'])
+        if not secrets.compare_digest(proof_hash, identity.backup_proof_hash):
+            attempt.attempts += 1
+            if attempt.attempts >= 5:
+                attempt.locked_until = timezone.now() + timedelta(hours=1)
+            attempt.save()
+            return refused
+
+        if attempt.pk:
+            attempt.delete()
     return Response({'encrypted_backup': identity.encrypted_backup})
+
+
+def _hash_proof(proof):
+    return hashlib.sha256(proof.encode()).hexdigest()
 
 
 # ── Contacts Backup ───────────────────────────────────────────────────────────

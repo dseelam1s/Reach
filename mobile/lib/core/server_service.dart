@@ -368,10 +368,11 @@ class ServerService {
   ///
   /// The blob must be encrypted by the user's backup password *before* calling
   /// this method — the server stores ciphertext only.
-  Future<bool> backupEncryptedKey(String encryptedBlob) async {
+  /// [proof] has to be presented again to get the backup back.
+  Future<bool> backupEncryptedKey(String encryptedBlob, String proof) async {
     final result = await _post(
       'backup/',
-      {'encrypted_backup': encryptedBlob},
+      {'encrypted_backup': encryptedBlob, 'proof': proof},
       authenticated: true,
     );
     return result != null;
@@ -380,10 +381,19 @@ class ServerService {
   /// Retrieve the encrypted backup blob by short_id.
   ///
   /// The blob is decrypted on-device using the user's backup password.
-  /// Returns ciphertext or null if not found / rate-limited.
-  Future<String?> restoreEncryptedKey(String shortId) async {
-    final result = await _post('restore/', {'short_id': shortId});
-    return result?['encrypted_backup'] as String?;
+  /// [status] is the HTTP status, or 0 if the server can't be reached.
+  Future<({int status, String? blob})> restoreEncryptedKey(
+      String shortId, String proof) async {
+    if (!await wakeup()) return (status: 0, blob: null);
+    final res =
+        await _postRaw('restore/', {'short_id': shortId, 'proof': proof});
+    if (res == null) return (status: 0, blob: null);
+    return (
+      status: res.statusCode,
+      blob: res.statusCode == 200
+          ? (jsonDecode(res.body) as Map)['encrypted_backup'] as String?
+          : null,
+    );
   }
 
   // ── Push Tokens ──────────────────────────────────────────────────────────

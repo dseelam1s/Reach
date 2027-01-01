@@ -11,6 +11,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:bitchat_messenger/core/theme.dart';
 import 'package:bitchat_messenger/main.dart' show themeNotifier;
 import 'package:bitchat_messenger/features/chat/services/message_service.dart';
+import 'package:bitchat_messenger/features/profile/services/backup_password.dart';
 import 'package:bitchat_messenger/features/profile/services/backup_service.dart';
 import 'package:bitchat_messenger/features/chat/services/message_backup_service.dart';
 import 'package:bitchat_messenger/core/server_service.dart';
@@ -624,10 +625,14 @@ class _SettingsScreen extends StatefulWidget {
 
 class _SettingsScreenState extends State<_SettingsScreen> {
   bool _backupActive = false;
+  bool _needsNewBackup = false;
 
   @override
   void initState() {
     super.initState();
+    BackupService().needsNewBackup().then((v) {
+      if (mounted) setState(() => _needsNewBackup = v);
+    });
     BackupService().isBackupActive().then((v) {
       if (mounted) setState(() => _backupActive = v);
     });
@@ -692,7 +697,7 @@ class _SettingsScreenState extends State<_SettingsScreen> {
                   const Padding(
                     padding: EdgeInsets.only(bottom: 14),
                     child: Text(
-                      'Your private key will be encrypted with this password and stored on the server. Only you can decrypt it.',
+                      'This password unlocks your account on a new phone. Write it down: we can\'t reset it.',
                       style: TextStyle(fontSize: 12, color: AppColors.textMuted),
                     ),
                   ),
@@ -700,7 +705,9 @@ class _SettingsScreenState extends State<_SettingsScreen> {
                   controller: passwordController,
                   obscureText: obscure1,
                   decoration: InputDecoration(
-                    labelText: 'Password (min 4 chars)',
+                    labelText: 'Password',
+                    helperText: 'At least $minBackupPasswordLength characters. Three or four random words work well.',
+                    helperMaxLines: 2,
                     suffixIcon: IconButton(
                       icon: Icon(obscure1 ? Icons.visibility_off : Icons.visibility, size: 18),
                       onPressed: () => setLocal(() => obscure1 = !obscure1),
@@ -732,17 +739,21 @@ class _SettingsScreenState extends State<_SettingsScreen> {
               onPressed: isLoading ? null : () async {
                 final pw = passwordController.text;
                 final confirm = confirmController.text;
-                if (pw.length < 4) { setLocal(() => error = 'Minimum 4 characters.'); return; }
+                final publicKey = widget.messageService.publicKey;
+                if (publicKey == null) { setLocal(() => error = 'No key found.'); return; }
+                final shortId = Contact.shortIdFor(publicKey);
+                final problem = backupPasswordProblem(pw, shortId: shortId);
+                if (problem != null) { setLocal(() => error = problem); return; }
                 if (pw != confirm) { setLocal(() => error = 'Passwords do not match.'); return; }
                 setLocal(() { isLoading = true; error = null; });
                 final privateKey = widget.messageService.privateKey;
                 if (privateKey == null) { setLocal(() { isLoading = false; error = 'No key found.'; }); return; }
-                final success = await BackupService().backupToServer(privateKey, pw);
+                final success = await BackupService().backupToServer(privateKey, shortId, pw);
                 if (!ctx.mounted) return;
                 if (success) {
                   Navigator.pop(ctx);
-                  setState(() => _backupActive = true);
-                  ScaffoldMessenger.of(ctx).showSnackBar(const SnackBar(content: Text('Key backed up successfully.')));
+                  setState(() { _backupActive = true; _needsNewBackup = false; });
+                  ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Key backed up successfully.')));
                 } else {
                   setLocal(() { isLoading = false; error = 'Server unreachable. Try again later.'; });
                 }
@@ -823,7 +834,7 @@ class _SettingsScreenState extends State<_SettingsScreen> {
           const Divider(height: 1, indent: 20),
           _tile(
             _backupActive ? Icons.cloud_done_outlined : Icons.cloud_off_outlined,
-            'Key Backup',
+            _needsNewBackup ? 'Key Backup: set a new password' : 'Key Backup',
             trailing: _backupActive
                 ? const Icon(Icons.check_circle, size: 16, color: AppColors.online)
                 : const Icon(Icons.warning_amber_rounded, size: 16, color: Colors.amber),
