@@ -49,7 +49,7 @@ class AccountWipe {
   static Future<void> _deleteFiles(Directory docs, Directory? cache) async {
     // Only what we wrote ourselves: on iOS the database lives here too.
     await _deleteIn(docs, (name) =>
-        RegExp(r'^(img_out_|img_ble_|voice_out_|ember_)').hasMatch(name));
+        RegExp(r'^(img_out_|img_ble_|voice_out_|group_out_|ember_)').hasMatch(name));
     await _deleteIn(Directory('${docs.path}/avatars'), (_) => true);
     // Recordings and cached pictures. The OS may clear this at any time.
     if (cache != null) await _deleteIn(cache, (_) => true);

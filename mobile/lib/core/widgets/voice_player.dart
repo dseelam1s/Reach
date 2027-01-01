@@ -1,9 +1,10 @@
 import 'package:audioplayers/audioplayers.dart' as ap;
 import 'package:flutter/material.dart';
+import 'package:bitchat_messenger/core/media_store.dart';
 import 'package:bitchat_messenger/core/theme.dart';
 
 /// Inline voice-note player (play/pause + progress). Shared by DM, group
-/// and campfire bubbles. [source] is 'local:<path>' or an https URL.
+/// and campfire bubbles. [source] is the message's content, see [MediaStore].
 class VoicePlayer extends StatefulWidget {
   final String source;
   final String secsLabel;
@@ -24,6 +25,7 @@ class VoicePlayer extends StatefulWidget {
 class _VoicePlayerState extends State<VoicePlayer> {
   final _player = ap.AudioPlayer();
   bool _playing = false;
+  bool _loading = false;
   Duration _pos = Duration.zero;
   Duration _total = Duration.zero;
 
@@ -58,11 +60,24 @@ class _VoicePlayerState extends State<VoicePlayer> {
       setState(() => _playing = false);
       return;
     }
-    final src = widget.source.startsWith('local:')
-        ? ap.DeviceFileSource(widget.source.substring(6))
-        : ap.UrlSource(widget.source);
-    await _player.play(src);
-    setState(() => _playing = true);
+    if (_loading) return;
+    _loading = true;
+    try {
+      final source = widget.source;
+      await _player.play(
+          source.startsWith('local:') || MediaStore.isEncrypted(source)
+              ? ap.DeviceFileSource((await MediaStore().open(source)).path)
+              // Sent by a version that didn't encrypt voice notes yet.
+              : ap.UrlSource(source));
+      if (mounted) setState(() => _playing = true);
+    } catch (e) {
+      debugPrint('[MEDIA] could not play a voice note: $e');
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('Couldn\'t play the voice note — check your connection')));
+    } finally {
+      _loading = false;
+    }
   }
 
   @override

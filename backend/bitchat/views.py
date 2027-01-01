@@ -36,7 +36,6 @@ from apps.messaging.views import (
     message_fetch,
     message_receipt,
     message_status,
-    message_image_upload,
-    message_audio_upload,
+    message_media_upload,
 )
 from apps.relay.views import relay_message, pending_messages, pending_ack

@@ -12,6 +12,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:bitchat_messenger/core/bounded_set.dart';
 import 'package:bitchat_messenger/core/constants.dart';
 import 'package:bitchat_messenger/core/key_manager.dart';
+import 'package:bitchat_messenger/core/media_store.dart';
 import 'package:bitchat_messenger/core/nip44.dart';
 import 'package:bitchat_messenger/core/photo_cipher.dart';
 import 'package:bitchat_messenger/core/peer_settings_service.dart';
@@ -634,7 +635,7 @@ class MessageService {
     }
   }
 
-  /// Online path: compress → upload to Cloudinary → send NIP-44 encrypted URL.
+  /// Online path: encrypt → upload → send URL and key in an encrypted message.
   Future<String?> _sendImageOnline(
     File imageFile,
     String receiverPubkey,
@@ -643,7 +644,7 @@ class MessageService {
     Message optimistic,
   ) async {
     try {
-      final url = await ServerService().uploadChatImage(imageFile);
+      final url = await MediaStore().upload(imageFile);
 
       // Store plaintext URL so the bubble renders after reload (both sender and receiver)
       await _dbService.updateMessageContent(messageId, url);
@@ -846,7 +847,7 @@ class MessageService {
     var current = message;
     try {
       if (_isLocalMedia(current)) {
-        final url = await ServerService().uploadChatAudio(
+        final url = await MediaStore().upload(
             File(current.content.substring('local:'.length)));
         await _dbService.updateMessageContent(current.id, url);
         current = current.copyWith(content: url);

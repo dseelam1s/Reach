@@ -30,7 +30,7 @@ def delete_uploads(pubkey: str, old_picture_url: str = '') -> None:
         return
     import cloudinary.api
     import cloudinary.uploader
-    for resource_type in ('image', 'video'):
+    for resource_type in ('raw', 'image', 'video'):
         cursor = {}
         while True:
             result = cloudinary.api.delete_resources_by_tag(
@@ -54,9 +54,9 @@ def upload_file(file, folder: str, owner: str, resource_type: str = 'auto') -> s
 
     Args:
         file: InMemoryUploadedFile from request.FILES
-        folder: logical folder name, e.g. 'images', 'audio', 'profiles'
+        folder: logical folder name, e.g. 'media', 'profiles'
         owner: uploader's pubkey, so the file can be deleted with the account
-        resource_type: 'image', 'video' (covers audio too), or 'auto'
+        resource_type: 'image', 'raw' (encrypted files), or 'auto'
 
     Returns:
         Absolute HTTPS URL to the uploaded file.

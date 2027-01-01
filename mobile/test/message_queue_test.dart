@@ -124,7 +124,7 @@ void main() {
   Future<http.Response> server(http.Request req) async {
     final path = req.url.path;
     if (path.endsWith('health/')) return http.Response('{}', 200);
-    if (path.endsWith('audio/upload/')) {
+    if (path.endsWith('media/upload/')) {
       uploads++;
       await Future<void>.delayed(const Duration(milliseconds: 50));
       return serverAccepts
@@ -336,14 +336,14 @@ void main() {
         expect(uploads, 1);
         expect(restSent, hasLength(1));
         expect(restSent.single['message_type'], 'voice_note');
+        final row = (await db.getMessage('v1'))!;
         expect(
           jsonDecode(await openAsPeer(
               restSent.single['encrypted_content'] as String)),
-          {'__type': 'voice_v2', 'url': _audioUrl, 'secs': 7},
+          {'__type': 'voice_v2', 'url': row.content, 'secs': 7},
         );
-        final row = (await db.getMessage('v1'))!;
         expect(row.status, 'sent');
-        expect(row.content, _audioUrl);
+        expect(row.content, startsWith('$_audioUrl#k='));
       });
     });
 

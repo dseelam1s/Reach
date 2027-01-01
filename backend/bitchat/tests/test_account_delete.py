@@ -86,15 +86,17 @@ class AccountDeleteTests(TransactionTestCase):
     @override_settings(CLOUDINARY_CLOUD_NAME='x')
     def test_uploads_are_tagged_and_deleted(self):
         with patch('cloudinary.uploader.upload', return_value={'secure_url': 'u'}) as up:
-            upload_file(None, folder='images', owner=ALICE)
+            upload_file(None, folder='media', owner=ALICE)
         tag = up.call_args.kwargs['tags'][0]
         self.assertNotIn(ALICE, tag)
         BitChatIdentity.objects.filter(pubkey=ALICE).update(profile_picture_url=PHOTO)
-        pages = [{'next_cursor': 'n'}, {}, {}]
+        pages = [{'next_cursor': 'n'}, {}, {}, {}]
         with patch('cloudinary.api.delete_resources_by_tag', side_effect=pages) as by_tag, \
                 patch('cloudinary.uploader.destroy') as destroy:
             self.assertEqual(self.delete().status_code, 200)
-        self.assertEqual([c.args[0] for c in by_tag.call_args_list], [tag] * 3)
+        self.assertEqual([c.args[0] for c in by_tag.call_args_list], [tag] * 4)
+        self.assertEqual({c.kwargs['resource_type'] for c in by_tag.call_args_list},
+                         {'raw', 'image', 'video'})
         self.assertEqual(by_tag.call_args_list[1].kwargs['next_cursor'], 'n')
         self.assertEqual(destroy.call_args.args, ('bitchat/profiles/abc123',))
 

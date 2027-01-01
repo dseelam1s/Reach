@@ -240,9 +240,10 @@ void main() {
       socket.isConnected = true;
       await groups.retryPending();
       final m = await only();
-      expect((m.status, m.content), ('sent', photo));
+      expect(m.status, 'sent');
+      expect(m.content, startsWith('$photo#k='));
       expect(jsonDecode(await body(socket.sent.single)),
-          {'__k': 'img', 'u': photo});
+          {'__k': 'img', 'u': m.content});
     });
   });
 

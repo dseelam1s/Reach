@@ -10,6 +10,7 @@ don't, and the permissions the app uses.
   cryptographic key generated on your device.
 - **No message content.** Messages are end-to-end encrypted (NIP-44).
   Our server relays and temporarily stores only ciphertext it cannot read.
+  Photos and voice notes are encrypted on your phone before they are uploaded.
 - **No location tracking.** The app never reads GPS position. The location
   permission exists only because Android requires it for Bluetooth scanning;
   no location data is ever collected or transmitted.
@@ -25,6 +26,9 @@ don't, and the permissions the app uses.
   the sender or group, never what was written.
 - If you upload a profile photo, it is stored with our media provider
   (Cloudinary) and is visible to people you talk to.
+- Photos and voice notes you send, encrypted, with our media provider
+  (Cloudinary). Only the people you sent them to have the key. They stay
+  until you delete your account.
 - Optional encrypted backups (keys, contacts) — encrypted on your device
   with your password before upload; we cannot read them.
 

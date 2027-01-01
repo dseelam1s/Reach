@@ -51,17 +51,18 @@ if a decision is needed.
 - [x] Bluetooth messages: "Delivered" from an encrypted receipt, resent and
   sent through the server without one; faked senders are rejected
 - [x] Bluetooth photos are encrypted, and fakes are rejected
+- [x] Photos and voice notes are encrypted before upload, one-to-one and
+  groups
 
 ## Next, in order
 
-- [ ] Photos and voice notes sent over the internet are uploaded to Cloudinary
-  unencrypted (only the link is encrypted): encrypt them on the phone first,
-  one-to-one and groups. Until then PRIVACY.md is not true for them
 - [ ] Campfire photos go over Bluetooth unencrypted: use the fire's key, as
   campfire texts do
 - [ ] Texts: someone who captures an encrypted message can send it again under
   another id, or back to its sender as if from the other person; bind the id
   and the direction inside the encryption, as photo_cipher.dart does
+- [ ] The chat history backup fails without a word once it is over 64 KB (the
+  limit of Nip44.encrypt): encrypt it in one piece with its own key
 - [ ] Call relay (TURN) username and password are in the app's source: get
   new ones and hand them out from the server instead
 - [ ] iPhone: unsent and Bluetooth photos are saved with their full path,

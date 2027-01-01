@@ -96,7 +96,7 @@ void main() {
       ..writeAsStringSync('x');
     final ours = [
       'docs/img_out_1.jpg', 'docs/img_ble_1.jpg', 'docs/voice_out_1.m4a', //
-      'docs/ember_1.jpg', 'docs/avatars/p.jpg', 'cache/rec_1.m4a',
+      'docs/group_out_1.jpg', 'docs/ember_1.jpg', 'docs/avatars/p.jpg', 'cache/rec_1.m4a',
       'cache/pictures/1.jpg',
     ].map(file).toList();
     final notOurs = file('docs/something_else.txt');

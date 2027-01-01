@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:path_provider/path_provider.dart';
@@ -12,6 +11,7 @@ import 'package:bitchat_messenger/core/server_service.dart';
 import 'package:bitchat_messenger/core/theme.dart';
 import 'package:bitchat_messenger/core/widgets/permission_ui.dart';
 import 'package:bitchat_messenger/core/database_service.dart';
+import 'package:bitchat_messenger/core/widgets/chat_photo.dart';
 import 'package:bitchat_messenger/core/widgets/voice_player.dart';
 import 'package:bitchat_messenger/features/chat/models/message.dart';
 import 'package:bitchat_messenger/features/contacts/models/contact.dart';
@@ -626,38 +626,7 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
                 if (m.type == 'image')
                   ClipRRect(
                     borderRadius: BorderRadius.circular(10),
-                    child: m.content.startsWith('local:')
-                        ? Image.file(
-                            File(m.content.substring(6)),
-                            width: 210,
-                            fit: BoxFit.cover,
-                            errorBuilder: (_, __, ___) => const SizedBox(
-                              width: 210,
-                              height: 100,
-                              child: Center(
-                                  child: Icon(Icons.broken_image_outlined)),
-                            ),
-                          )
-                        : CachedNetworkImage(
-                      imageUrl: m.content,
-                      width: 210,
-                      fit: BoxFit.cover,
-                      placeholder: (_, __) => Container(
-                        width: 210,
-                        height: 140,
-                        color: isDark ? AppColors.darkInputBg : AppColors.inputBg,
-                        child: const Center(
-                            child: CircularProgressIndicator(strokeWidth: 2)),
-                      ),
-                      errorWidget: (_, __, ___) => Container(
-                        width: 210,
-                        height: 100,
-                        alignment: Alignment.center,
-                        color: isDark ? AppColors.darkInputBg : AppColors.inputBg,
-                        child: const Text('📷 Photo unavailable',
-                            style: TextStyle(fontSize: 12)),
-                      ),
-                    ),
+                    child: ChatPhoto(source: m.content, width: 210),
                   )
                 else if (m.type == 'voice_note')
                   VoicePlayer(

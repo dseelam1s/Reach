@@ -9,6 +9,7 @@ import 'package:path_provider/path_provider.dart';
 
 import 'package:bitchat_messenger/core/database_service.dart';
 import 'package:bitchat_messenger/core/key_manager.dart';
+import 'package:bitchat_messenger/core/media_store.dart';
 import 'package:bitchat_messenger/core/nip44.dart';
 import 'package:bitchat_messenger/core/server_service.dart';
 import 'package:bitchat_messenger/core/signaling_service.dart';
@@ -131,7 +132,7 @@ class GroupService {
   Future<void> sendGroupMessage(String groupId, String body) =>
       _queue(groupId, type: 'text', content: body);
 
-  /// Send a photo: uploads to the media store, then shares the URL inside
+  /// Send a photo: uploads it encrypted, then shares URL and key inside
   /// the group-key-encrypted wrapper (same pattern as DM images).
   Future<void> sendGroupImage(String groupId, File image) =>
       _queue(groupId, type: 'image', file: image);
@@ -302,9 +303,7 @@ class GroupService {
       return null;
     }
     try {
-      final url = message.type == 'image'
-          ? await ServerService().uploadChatImage(file)
-          : await ServerService().uploadChatAudio(file);
+      final url = await MediaStore().upload(file);
       _failedUploads.remove(message.id);
       return url;
     } catch (e) {

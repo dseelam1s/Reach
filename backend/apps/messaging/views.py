@@ -151,51 +151,21 @@ def message_status(request):
     return Response({'statuses': list(msgs)})
 
 
-# ── Image Upload ──────────────────────────────────────────────────────────────
+# ── Photos and voice notes ────────────────────────────────────────────────────
 
 @api_view(['POST'])
 @permission_classes([IsAuthenticated])
-def message_image_upload(request):
-    """Upload an image to attach to a message. URL embedded in NIP-44 payload."""
-    image = request.FILES.get('image')
-    if not image:
-        return Response({'detail': 'No image provided.'}, status=status.HTTP_400_BAD_REQUEST)
-
-    allowed = {'image/jpeg', 'image/png', 'image/webp', 'image/gif'}
-    if image.content_type not in allowed:
-        return Response({'detail': 'Invalid image type.'}, status=status.HTTP_400_BAD_REQUEST)
-
-    if image.size > 5 * 1024 * 1024:
-        return Response({'detail': 'Image too large (max 5MB).'}, status=status.HTTP_400_BAD_REQUEST)
-
+def message_media_upload(request):
+    """Store a photo or voice note. The app encrypts it first and sends the key
+    inside the encrypted message, so nobody here or at Cloudinary can open it."""
+    media = request.FILES.get('media')
+    if not media:
+        return Response({'detail': 'No file provided.'}, status=status.HTTP_400_BAD_REQUEST)
+    if media.size > 5 * 1024 * 1024:
+        return Response({'detail': 'File too large (max 5MB).'},
+                        status=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE)
     try:
-        url = upload_file(image, folder='images', owner=request.user.username, resource_type='image')
-        return Response({'url': url})
-    except Exception:
-        return Response({'detail': 'Upload failed. Please try again.'}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
-
-
-# ── Audio Upload ──────────────────────────────────────────────────────────────
-
-@api_view(['POST'])
-@permission_classes([IsAuthenticated])
-def message_audio_upload(request):
-    """Upload a voice note. URL embedded in NIP-44 payload."""
-    audio = request.FILES.get('audio')
-    if not audio:
-        return Response({'detail': 'No audio provided.'}, status=status.HTTP_400_BAD_REQUEST)
-
-    allowed = {'audio/mp4', 'audio/m4a', 'audio/aac', 'audio/mpeg',
-               'audio/ogg', 'audio/wav', 'audio/webm', 'application/octet-stream'}
-    if audio.content_type not in allowed:
-        return Response({'detail': 'Invalid audio type.'}, status=status.HTTP_400_BAD_REQUEST)
-
-    if audio.size > 5 * 1024 * 1024:
-        return Response({'detail': 'Audio too large (max 5MB).'}, status=status.HTTP_400_BAD_REQUEST)
-
-    try:
-        # Cloudinary uses resource_type='video' for all audio formats
-        url = upload_file(audio, folder='audio', owner=request.user.username, resource_type='video')
+        url = upload_file(media, folder='media', owner=request.user.username, resource_type='raw')
         return Response({'url': url})
     except Exception:
         return Response({'detail': 'Upload failed. Please try again.'}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)

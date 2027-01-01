@@ -524,51 +524,9 @@ class ServerService {
     }
   }
 
-  /// Upload a voice note; returns the public URL.
-  Future<String> uploadChatAudio(File audioFile) async {
-    final reachable = (await ping()) || (await wakeup());
-    if (!reachable) throw ServerUploadException('Server unreachable — check your connection');
-
-    await _loadTokens();
-    if (_accessToken == null) throw ServerUploadException('Not signed in to server');
-
-    try {
-      Future<http.Response> doUpload() async {
-        final uri = _uri('messages/audio/upload/');
-        final request = http.MultipartRequest('POST', uri)
-          ..headers['Authorization'] = 'Bearer $_accessToken'
-          ..files.add(await http.MultipartFile.fromPath(
-            'audio',
-            audioFile.path,
-            contentType: MediaType('audio', 'mp4'),
-          ));
-        final streamed = await request.send().timeout(const Duration(seconds: 45));
-        return http.Response.fromStream(streamed);
-      }
-
-      var response = await doUpload();
-      if (response.statusCode == 401 && _refreshToken != null) {
-        final refreshed = await _refreshAccessToken();
-        if (refreshed) response = await doUpload();
-      }
-      if (response.statusCode >= 200 && response.statusCode < 300) {
-        final data = jsonDecode(response.body) as Map<String, dynamic>;
-        final url = data['url'] as String?;
-        if (url == null || url.isEmpty) throw ServerUploadException('Server returned no URL');
-        return url;
-      }
-      throw ServerUploadException('Upload failed — please try again');
-    } on ServerUploadException {
-      rethrow;
-    } catch (_) {
-      throw ServerUploadException('Upload failed — please try again');
-    }
-  }
-
-  /// Upload a chat image to Cloudinary via the server.
-  ///
-  /// Returns the public URL on success, or throws a [ServerUploadException] on failure.
-  Future<String> uploadChatImage(File imageFile) async {
+  /// Stores an encrypted photo or voice note and returns its address. Use
+  /// [MediaStore.upload], which does the encrypting.
+  Future<String> uploadMedia(List<int> encrypted) async {
     // Fast ping first; if it fails the server may just be cold-starting on
     // Render — wait for wakeup (up to 50 s) before declaring unreachable.
     final reachable = (await ping()) || (await wakeup());
@@ -577,43 +535,29 @@ class ServerService {
     await _loadTokens();
     if (_accessToken == null) throw ServerUploadException('Not signed in to server');
 
+    Future<http.Response> doUpload() async {
+      final request = http.MultipartRequest('POST', _uri('messages/media/upload/'))
+        ..headers['Authorization'] = 'Bearer $_accessToken'
+        ..files.add(http.MultipartFile.fromBytes('media', encrypted,
+            filename: 'media.bin'));
+      final streamed = await request.send().timeout(const Duration(seconds: 45));
+      return http.Response.fromStream(streamed);
+    }
+
     try {
-      final mimeType = lookupMimeType(imageFile.path) ?? 'image/jpeg';
-      final mimeTypeParts = mimeType.split('/');
-
-      Future<http.Response> doUpload() async {
-        final uri = _uri('messages/image/upload/');
-        final request = http.MultipartRequest('POST', uri)
-          ..headers['Authorization'] = 'Bearer $_accessToken'
-          ..files.add(await http.MultipartFile.fromPath(
-            'image',
-            imageFile.path,
-            contentType: MediaType(mimeTypeParts[0], mimeTypeParts[1]),
-          ));
-        final streamed = await request.send().timeout(const Duration(seconds: 30));
-        return http.Response.fromStream(streamed);
-      }
-
       var response = await doUpload();
-
       if (response.statusCode == 401 && _refreshToken != null) {
-        final refreshed = await _refreshAccessToken();
-        if (refreshed) response = await doUpload();
+        if (await _refreshAccessToken()) response = await doUpload();
       }
-
       if (response.statusCode >= 200 && response.statusCode < 300) {
-        final data = jsonDecode(response.body) as Map<String, dynamic>;
-        final url = data['url'] as String?;
-        if (url == null || url.isEmpty) throw ServerUploadException('Server returned no URL');
-        return url;
+        final url = (jsonDecode(response.body) as Map)['url'] as String?;
+        if (url != null && url.isNotEmpty) return url;
       }
-      if (response.statusCode == 413) throw ServerUploadException('Image too large — please choose a smaller photo');
-      throw ServerUploadException('Upload failed — please try again');
+      if (response.statusCode == 413) throw ServerUploadException('File too large');
     } on ServerUploadException {
       rethrow;
-    } catch (_) {
-      throw ServerUploadException('Upload failed — please try again');
-    }
+    } catch (_) {}
+    throw ServerUploadException('Upload failed — please try again');
   }
 
   /// Update display name, profile picture URL, bio, or discovery flags.

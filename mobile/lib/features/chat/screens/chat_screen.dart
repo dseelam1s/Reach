@@ -2,13 +2,14 @@ import 'dart:async';
 import 'dart:io';
 import 'package:image_picker/image_picker.dart';
 import 'package:record/record.dart';
-import 'package:audioplayers/audioplayers.dart' as ap;
 import 'package:path_provider/path_provider.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:bitchat_messenger/core/message_notifier.dart';
 import 'package:bitchat_messenger/core/theme.dart';
+import 'package:bitchat_messenger/core/widgets/chat_photo.dart';
+import 'package:bitchat_messenger/core/widgets/voice_player.dart';
 import 'package:bitchat_messenger/core/widgets/permission_ui.dart';
 import 'package:bitchat_messenger/features/chat/models/message.dart';
 import 'package:bitchat_messenger/features/calls/services/call_service.dart';
@@ -1482,7 +1483,7 @@ class _Bubble extends StatelessWidget {
     Widget bubbleContent = isImage
         ? _buildImageContent(context)
         : isVoice
-            ? _VoicePlayer(
+            ? VoicePlayer(
                 source: message.content,
                 secsLabel: message.replySnippet ?? '',
                 light: isMe,
@@ -1675,7 +1676,6 @@ class _Bubble extends StatelessWidget {
   }
 
   Widget _buildImageContent(BuildContext context) {
-    final content = message.content;
     // Photos read as photos, not stamps: larger, portrait-friendly,
     // asymmetric speaking-corner like text bubbles, time chip overlaid.
     const w = 250.0;
@@ -1699,47 +1699,7 @@ class _Bubble extends StatelessWidget {
     final timeLabel =
         '${timeDt.hour.toString().padLeft(2, '0')}:${timeDt.minute.toString().padLeft(2, '0')}';
 
-    Widget image;
-    if (content.startsWith('local:')) {
-      image = Image.file(
-        File(content.substring(6)),
-        width: w,
-        height: h,
-        fit: BoxFit.cover,
-        errorBuilder: (_, __, ___) => const SizedBox(
-          width: w,
-          height: h,
-          child: Center(child: Icon(Icons.broken_image_outlined)),
-        ),
-      );
-    } else if (content.startsWith('http')) {
-      image = CachedNetworkImage(
-        imageUrl: content,
-        width: w,
-        height: h,
-        fit: BoxFit.cover,
-        placeholder: (_, __) => const SizedBox(
-          width: w,
-          height: h,
-          child: Center(
-              child: CircularProgressIndicator(
-                  strokeWidth: 2, color: _kAccent)),
-        ),
-        errorWidget: (_, __, ___) => const SizedBox(
-          width: w,
-          height: h,
-          child: Center(child: Icon(Icons.broken_image_outlined)),
-        ),
-      );
-    } else {
-      image = const SizedBox(
-        width: w,
-        height: h,
-        child: Center(
-            child:
-                CircularProgressIndicator(strokeWidth: 2, color: _kAccent)),
-      );
-    }
+    final image = ChatPhoto(source: message.content, width: w, height: h);
 
     return ClipRRect(
       borderRadius: radius,
@@ -1956,127 +1916,4 @@ class _BeaconRingsPainter extends CustomPainter {
   @override
   bool shouldRepaint(_BeaconRingsPainter old) =>
       old.isDark != isDark || old.inRange != inRange;
-}
-
-/// Inline voice-note player: play/pause + progress + duration.
-class _VoicePlayer extends StatefulWidget {
-  final String source; // 'local:<path>' or https URL
-  final String secsLabel;
-  final bool light; // on cobalt (outgoing) → white controls
-  final String timeLabel;
-  const _VoicePlayer({
-    required this.source,
-    required this.secsLabel,
-    required this.light,
-    required this.timeLabel,
-  });
-
-  @override
-  State<_VoicePlayer> createState() => _VoicePlayerState();
-}
-
-class _VoicePlayerState extends State<_VoicePlayer> {
-  final _player = ap.AudioPlayer();
-  bool _playing = false;
-  Duration _pos = Duration.zero;
-  Duration _total = Duration.zero;
-
-  @override
-  void initState() {
-    super.initState();
-    _player.onPositionChanged.listen((d) {
-      if (mounted) setState(() => _pos = d);
-    });
-    _player.onDurationChanged.listen((d) {
-      if (mounted) setState(() => _total = d);
-    });
-    _player.onPlayerComplete.listen((_) {
-      if (mounted) {
-        setState(() {
-          _playing = false;
-          _pos = Duration.zero;
-        });
-      }
-    });
-  }
-
-  @override
-  void dispose() {
-    _player.dispose();
-    super.dispose();
-  }
-
-  Future<void> _toggle() async {
-    if (_playing) {
-      await _player.pause();
-      setState(() => _playing = false);
-      return;
-    }
-    final src = widget.source.startsWith('local:')
-        ? ap.DeviceFileSource(widget.source.substring(6))
-        : ap.UrlSource(widget.source);
-    await _player.play(src);
-    setState(() => _playing = true);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final fg = widget.light ? Colors.white : AppColors.primary;
-    final track = widget.light
-        ? Colors.white.withAlpha(90)
-        : AppColors.primary.withAlpha(50);
-    final totalSecs = _total.inSeconds > 0
-        ? _total.inSeconds
-        : int.tryParse(widget.secsLabel) ?? 0;
-    final progress =
-        totalSecs > 0 ? (_pos.inSeconds / totalSecs).clamp(0.0, 1.0) : 0.0;
-    final label = _playing || _pos > Duration.zero
-        ? '${(_pos.inSeconds ~/ 60)}:${(_pos.inSeconds % 60).toString().padLeft(2, '0')}'
-        : '${(totalSecs ~/ 60)}:${(totalSecs % 60).toString().padLeft(2, '0')}';
-
-    return SizedBox(
-      width: 210,
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          GestureDetector(
-            onTap: _toggle,
-            child: Icon(
-              _playing ? Icons.pause_circle_filled : Icons.play_circle_fill,
-              size: 38,
-              color: fg,
-            ),
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(4),
-                  child: LinearProgressIndicator(
-                    value: progress,
-                    minHeight: 5,
-                    backgroundColor: track,
-                    valueColor: AlwaysStoppedAnimation(fg),
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  '🎤 $label · ${widget.timeLabel}',
-                  style: TextStyle(
-                    fontSize: 10,
-                    color: widget.light
-                        ? Colors.white.withAlpha(180)
-                        : AppColors.textMuted,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
 }
