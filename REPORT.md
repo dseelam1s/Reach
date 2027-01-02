@@ -184,3 +184,32 @@ real phone unless it says so.
   the phone couldn't save the account, the button kept spinning forever.
 - No username field: Reach has none, people find each other by number.
 - The app shows the same blue screen while it starts.
+
+## Summary, January 1, 2027
+
+**Everything in TASKS.md that can be done without a phone, a login or a decision
+is done.** Checks: 250 app tests and 60 server tests pass, `flutter analyze`
+shows 0 errors. None of this has been tried on a real phone.
+
+Done in this run:
+- Photos are found again after an iPhone update, and a key that can't be read
+  for a moment no longer looks like "no account".
+- All 11 wireframe screens, in light and dark. Each section above lists what
+  was left out because the app can't honestly show it.
+- Calls: reconnect after a dropped connection, say why they ended, and their
+  setup is sealed so the server can't listen in.
+- Every build uses the same package versions.
+
+Waiting for someone:
+1. **Account owner, most urgent: photos, voice notes, profile pictures and
+   deleting an account don't work on the live server.** Checked again at the
+   end of this run: Backblaze still answers "Malformed Access Key Id". On Render,
+   `S3_ACCESS_KEY` holds the 12-character account ID. It needs the keyID (25
+   characters) of an application key, and `S3_SECRET_KEY` its applicationKey.
+2. **Account owner:** a new call relay (TURN) login, set on Render.
+3. **Durgareddy:** test on two real phones, both with the new build. Calls
+   between an old and a new build don't connect.
+4. **Durgareddy, decision:** Clink with a code to compare, or only the tap?
+5. **Mac or test build:** the iPhone start-up change for Xcode 27.
+
+Not merged to `main`: that waits for the phone test and approval.

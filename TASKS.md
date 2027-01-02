@@ -105,16 +105,6 @@ if a decision is needed.
   run one `FlutterEngine` in AppDelegate, register the plugins on it, and let a
   SceneDelegate show it; a call push that wakes the app in the background must
   still reach the call plugin. Until then the test build stays on Xcode 26
-  - [x] Colours, blue top bars, and the Chats / Radar / Campfire / Profile tabs
-  - [x] Chats list
-  - [x] One-to-one chat, online and offline (banner, waiting bubbles)
-  - [x] Group chat ("Delivered to 4 of 6" only if the server really counts it)
-  - [x] Radar
-  - [x] Clink (the matching code needs new logic: ask first)
-  - [x] Campfire room
-  - [x] Calls: incoming, voice and video
-  - [x] Profile and settings, blocked people
-  - [x] Onboarding
 - [ ] **Waiting for Durgareddy's decision** — Clink: the wireframe shows a
   six-digit code to compare on both phones before connecting. Today the tap
   itself connects, with 5 seconds to undo. Add the code (safer, one more
