@@ -70,6 +70,8 @@ class BleService {
   /// People in range who chose not to be shown. Only for delivering messages.
   Set<String> get hiddenPubkeys =>
       _connectedDevices.values.toSet().difference(nearbyPubkeys);
+  void setMyName(String? name) => _myUsername = name;
+
   Map<String, String> get deviceNames => Map.unmodifiable(_deviceNames);
   // pubkey -> short ID (8-digit) received via BLE handshake
   Map<String, String> get deviceShortIds => Map.unmodifiable(_deviceShortIds);

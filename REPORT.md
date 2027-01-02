@@ -287,3 +287,17 @@ with the new app, over the live server. Still going on.
 - Works: restoring an account on a new phone with ID and password.
 - Fixed: typing the ID of someone new in "New chat" led nowhere; it now offers to
   find them on Reach, as the Chats search does.
+
+## Firebase Test Lab, first run (Jan 1, 2027)
+
+Free plan, project `reach-7caf9`, robot test of about 5 minutes on two real phones:
+realme C53 (Android 15) and Galaxy A16 5G (Android 16). **Both passed, no crash.**
+
+- The two phones were near each other, so the robots also tested, on real hardware:
+  each other on Radar, a message "via Bluetooth", a campfire seen by the other
+  phone, voice notes, reactions, and calls that connected.
+- Found and fixed: a nearby person showed as a number. Android uses two nearby
+  methods and only one told the name; now both do.
+- Found and fixed: an unhandled error when a nearby connection fails.
+- The live server now has two test accounts called "Robo Test".
+- Google shuts Test Lab down on September 30, 2027.

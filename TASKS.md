@@ -94,6 +94,8 @@ if a decision is needed.
 - [x] Profile: the clock and battery are readable; Radar's subtitle fits
 - [x] A dropped call gets a fair chance to come back: up to 45 seconds, each try
   has time to finish, and the phone that was away asks for a new one at once
+- [x] Nearby phones show the person's name, not only the number, also without
+  internet; a failed nearby connection is no longer an unhandled error
 - [x] New chat also finds people who aren't a contact yet, by name or ID
 
 ## Next, in order

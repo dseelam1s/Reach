@@ -346,6 +346,7 @@ class MessageService {
 
   Future<void> setUsername(String? name) async {
     await _keyManager.setUsername(name);
+    _bitchatService.setMyName(name);
     onUsernameChanged?.call(name);
     await syncUsername(); // repeated after the next sign-in if it fails
   }
@@ -363,6 +364,7 @@ class MessageService {
     // A name may have been chosen in the meantime.
     if ((saved ?? '').isEmpty || (_keyManager.username ?? '').isNotEmpty) return;
     await _keyManager.setUsername(saved);
+    _bitchatService.setMyName(saved);
     onUsernameChanged?.call(saved);
   }
 

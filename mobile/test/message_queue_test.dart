@@ -74,6 +74,8 @@ class _FakeMesh implements BitChatService {
   Future<void> start(String myPubkey,
       {String? username, String? shortId, String? profilePictureUrl}) async {}
   @override
+  void setMyName(String? name) {}
+  @override
   Future<void> sendMessage(Message message) async => sent.add(message);
   @override
   Future<void> dispose() async {}

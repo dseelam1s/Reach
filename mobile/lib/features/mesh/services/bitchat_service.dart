@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io' show Platform;
 import 'dart:typed_data';
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter_blue_plus/flutter_blue_plus.dart' show BluetoothAdapterState, FlutterBluePlus;
 import 'package:nearby_connections/nearby_connections.dart';
 
@@ -43,7 +44,7 @@ String meshName(String pubkey, {required bool hidden}) =>
 
 class BitChatService {
   // nearby_connections is Android-only; null on iOS
-  final Nearby? _nearby = Platform.isAndroid ? Nearby() : null;
+  final Nearby? _nearby;
   // MultipeerConnectivity is iOS-only; null on Android
   final MultipeerChannel? _multipeer = Platform.isIOS ? MultipeerChannel() : null;
   final BleService _bleService = BleService();
@@ -73,7 +74,9 @@ class BitChatService {
   StreamSubscription? _multipeerSub;
   StreamSubscription? _radioSub;
 
-  BitChatService({required DatabaseService dbService}) : _dbService = dbService;
+  BitChatService({required DatabaseService dbService, Nearby? nearby})
+      : _dbService = dbService,
+        _nearby = nearby ?? (Platform.isAndroid ? Nearby() : null);
 
   Stream<Message> get messageStream => _messageController.stream;
   Stream<Message> get relayToNostrStream => _relayToNostrController.stream;
@@ -112,7 +115,15 @@ class BitChatService {
       (_multipeerActive && _multipeerPubkeys.isNotEmpty);
 
   // Get display names discovered via BLE handshake
-  Map<String, String> get nearbyDeviceNames => _bleService.deviceNames;
+  Map<String, String> get nearbyDeviceNames =>
+      {..._endpointNames, ..._bleService.deviceNames};
+  final Map<String, String> _endpointNames = {}; // pubkey -> name, told on connecting
+
+  /// People around me hear it when they next connect.
+  void setMyName(String? name) {
+    _myUsername = name;
+    _bleService.setMyName(name);
+  }
   // Get profile picture URLs discovered via BLE handshake
   Map<String, String> get nearbyDeviceProfilePictures => _bleService.deviceProfilePictures;
 
@@ -332,13 +343,20 @@ class BitChatService {
 
   void _onEndpointFound(String endpointId, String endpointName, String serviceId) {
     if (_myPubkey == null) return;
-    _nearby?.requestConnection(
+    // Fails when they just left, or are connecting to us at the same moment.
+    // They are found again if they are still around.
+    _nearby
+        ?.requestConnection(
       meshName(_myPubkey!, hidden: !_discoverable),
       endpointId,
       onConnectionInitiated: _onConnectionInitiated,
       onConnectionResult: _onConnectionResult,
       onDisconnected: _onDisconnected,
-    );
+    )
+        .catchError((Object e) {
+      debugPrint('[MESH] could not connect: $e');
+      return false;
+    });
   }
 
   void _onEndpointLost(String? endpointId) {
@@ -374,6 +392,8 @@ class BitChatService {
         peer.hidden
             ? _hiddenEndpoints.add(endpointId)
             : _hiddenEndpoints.remove(endpointId);
+        if (peer.hidden) _endpointNames.remove(peer.pubkey);
+        _tellMyName(endpointId);
         _notifyNearbyChanged();
         _deliverStoredMessages();
       }
@@ -382,6 +402,20 @@ class BitChatService {
       _pendingConnectionTimes.remove(endpointId);
       _connectedEndpoints.remove(endpointId);
       _notifyNearbyChanged();
+    }
+  }
+
+  /// The connection itself only carries the key.
+  Future<void> _tellMyName(String endpointId) async {
+    final name = _myUsername ?? '';
+    if (name.isEmpty || !_discoverable) return;
+    try {
+      await _nearby?.sendBytesPayload(
+          endpointId,
+          Uint8List.fromList(
+              utf8.encode(jsonEncode({'type': 'name', 'name': name}))));
+    } catch (e) {
+      debugPrint('[MESH] could not send my name: $e');
     }
   }
 
@@ -395,6 +429,15 @@ class BitChatService {
 
     try {
       final data = jsonDecode(utf8.decode(payload.bytes!)) as Map<String, dynamic>;
+      if (data['type'] == 'name') {
+        // Only for the phone at the other end of this connection.
+        final pubkey = _connectedEndpoints[endpointId];
+        final name = (data['name'] as String).trim();
+        if (pubkey == null || name.isEmpty || name.length > 60) return;
+        _endpointNames[pubkey] = name;
+        _notifyNearbyChanged();
+        return;
+      }
       final message = Message.fromMap(data);
 
       // Channel messages — pass through to ChannelService, relay via mesh
