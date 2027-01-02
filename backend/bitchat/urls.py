@@ -33,6 +33,7 @@ urlpatterns = [
     path('messages/pending/',               views.pending_messages,         name='pending_messages'),
     path('messages/pending/ack/',           views.pending_ack,              name='pending_ack'),
 
+    path('calls/ice/',                      views.ice_servers,              name='ice_servers'),
     path('account/',                        views.account_delete,           name='account_delete'),
 
     # ── Safety ────────────────────────────────────────────────────────────

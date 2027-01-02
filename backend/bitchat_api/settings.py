@@ -195,6 +195,13 @@ if CLOUDINARY_CLOUD_NAME:
         secure=True,          # always return https:// URLs
     )
 
+# ── Call relay (TURN) ─────────────────────────────────────────────────────────
+# Carries calls between phones that can't reach each other directly. Handed to
+# signed-in phones only, see apps/calls/views.py.
+TURN_URLS = config('TURN_URLS', default='', cast=Csv())
+TURN_USERNAME = config('TURN_USERNAME', default='')
+TURN_CREDENTIAL = config('TURN_CREDENTIAL', default='')
+
 # ── Error tracking (Sentry) ───────────────────────────────────────────────────
 # Set SENTRY_DSN in Render environment variables.
 # Leave unset locally — Sentry is silent when DSN is absent.

@@ -91,31 +91,54 @@ class CallService {
   // Rate limiting: track last call offer time per remote pubkey
   final Map<String, DateTime> _lastCallOfferTime = {};
 
-  static const _iceServers = {
-    'iceServers': [
-      {'urls': 'stun:stun.relay.metered.ca:80'},
-      {
-        'urls': 'turn:global.relay.metered.ca:80',
-        'username': 'abba3756ad83d146ebd152ee',
-        'credential': '5PpHze1hi+3cioWg',
-      },
-      {
-        'urls': 'turn:global.relay.metered.ca:80?transport=tcp',
-        'username': 'abba3756ad83d146ebd152ee',
-        'credential': '5PpHze1hi+3cioWg',
-      },
-      {
-        'urls': 'turn:global.relay.metered.ca:443',
-        'username': 'abba3756ad83d146ebd152ee',
-        'credential': '5PpHze1hi+3cioWg',
-      },
-      {
-        'urls': 'turns:global.relay.metered.ca:443?transport=tcp',
-        'username': 'abba3756ad83d146ebd152ee',
-        'credential': '5PpHze1hi+3cioWg',
-      },
-    ]
-  };
+  /// Used while the server has no relay of its own to hand out. Anyone can read
+  /// this login here: delete these entries once TURN_* is set on the server.
+  static const builtInIceServers = <Map<String, dynamic>>[
+    {'urls': 'stun:stun.relay.metered.ca:80'},
+    {
+      'urls': 'turn:global.relay.metered.ca:80',
+      'username': 'abba3756ad83d146ebd152ee',
+      'credential': '5PpHze1hi+3cioWg',
+    },
+    {
+      'urls': 'turn:global.relay.metered.ca:80?transport=tcp',
+      'username': 'abba3756ad83d146ebd152ee',
+      'credential': '5PpHze1hi+3cioWg',
+    },
+    {
+      'urls': 'turn:global.relay.metered.ca:443',
+      'username': 'abba3756ad83d146ebd152ee',
+      'credential': '5PpHze1hi+3cioWg',
+    },
+    {
+      'urls': 'turns:global.relay.metered.ca:443?transport=tcp',
+      'username': 'abba3756ad83d146ebd152ee',
+      'credential': '5PpHze1hi+3cioWg',
+    },
+  ];
+
+  /// Asks the server for the call relay. Wired in main.dart.
+  Future<List<Map<String, dynamic>>?> Function()? fetchIceServers;
+  List<Map<String, dynamic>> _iceServers = builtInIceServers;
+  DateTime? _iceServersAt;
+
+  /// What the next call will use.
+  List<Map<String, dynamic>> get iceServers => _iceServers;
+
+  /// Called after sign-in, so a call doesn't have to wait for it. Without an
+  /// answer the previous relay stays in use.
+  Future<void> refreshIceServers() async {
+    final at = _iceServersAt;
+    if (at != null && DateTime.now().difference(at).inHours < 1) return;
+    try {
+      final servers = await fetchIceServers?.call();
+      if (servers == null) return;
+      _iceServersAt = DateTime.now();
+      _iceServers = servers.isEmpty ? builtInIceServers : servers;
+    } catch (e) {
+      debugPrint('[CALL] no relay from the server: $e');
+    }
+  }
 
   static Map<String, dynamic> _sdpConstraints({bool video = false}) => {
     'mandatory': {
@@ -513,7 +536,8 @@ class CallService {
 
   Future<void> _setupPeerConnection() async {
     _sentLocalCandidates.clear();
-    _peerConnection = await createPeerConnection(_iceServers);
+    unawaited(refreshIceServers()); // for the next call, if it is due
+    _peerConnection = await createPeerConnection({'iceServers': _iceServers});
 
     _peerConnection!.onIceCandidate = (candidate) async {
       final call = _currentCall;

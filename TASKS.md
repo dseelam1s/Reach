@@ -69,16 +69,23 @@ if a decision is needed.
   messages jumped or couldn't be opened, a new name never reached the server,
   replies to voice notes showed their link, mixed 12/24 hour times, "BitChat"
   in the permanent notification, chats included in Google's phone backup
+- [x] The server hands the call relay (TURN) login to signed-in phones; the one
+  in the app's source is only used until the server has its own
 
 ## Next, in order
 
-- [ ] Live server: file storage refuses everything, so photos, voice notes and
-  profile pictures fail (found Jan 1, 2027). Check the `CLOUDINARY_*` values
-  on Render, or do the S3 task below; then delete a test account to check
-- [ ] Create the S3 bucket (in Venkateswara's name), set the `S3_*` values on
-  Render, then send a photo and a voice note between two phones
-- [ ] Call relay (TURN) username and password are in the app's source: get
-  new ones and hand them out from the server instead
+- [ ] **Waiting for account owner** — live server: photos, voice notes and
+  profile pictures fail, and accounts can't be deleted (checked Jan 1, 2027).
+  Backblaze answers "Malformed Access Key Id": `S3_ACCESS_KEY` on Render is 12
+  characters long, which is the account's own key ID, and that one doesn't work
+  for S3. In Backblaze create an **application key** for the bucket (read and
+  write), then on Render set `S3_ACCESS_KEY` to its keyID (25 characters) and
+  `S3_SECRET_KEY` to its applicationKey. Then send a photo and a voice note
+  between two phones, and delete a test account
+- [ ] **Waiting for account owner** — call relay (TURN): create a new login at
+  the relay provider, set `TURN_URLS`, `TURN_USERNAME` and `TURN_CREDENTIAL` on
+  Render (see `backend/.env.example`), then delete `builtInIceServers` from
+  `call_service.dart` and switch the old login off at the provider
 - [ ] iPhone: unsent and Bluetooth photos are saved with their full path,
   which changes when the app is updated; save only the file name
 - [ ] Decide: if Android can't read the account key once, the storage library

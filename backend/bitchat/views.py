@@ -23,6 +23,7 @@ from apps.identity.views import (
 from apps.push.views import push_token, notify
 from apps.safety.views import peer_settings, report_user
 from apps.account.views import account_delete
+from apps.calls.views import ice_servers
 from apps.profile.views import profile_get, profile_me, profile_update, profile_picture_upload, profile_search
 from apps.connections.views import (
     connection_request_send,

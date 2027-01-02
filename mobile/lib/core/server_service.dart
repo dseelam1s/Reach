@@ -398,6 +398,16 @@ class ServerService {
     );
   }
 
+  // ── Calls ────────────────────────────────────────────────────────────────
+
+  /// The call relay, in the form WebRTC expects. Empty if the server has none,
+  /// null if it can't be asked.
+  Future<List<Map<String, dynamic>>?> getIceServers() async {
+    if (await getAccessToken() == null) return null;
+    final servers = (await _get('calls/ice/', authenticated: true))?['ice_servers'];
+    return servers is List ? servers.cast<Map<String, dynamic>>() : null;
+  }
+
   // ── Push Tokens ──────────────────────────────────────────────────────────
 
   /// Register or update an FCM (Android) push token.
