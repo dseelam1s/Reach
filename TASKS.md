@@ -63,18 +63,19 @@ if a decision is needed.
   them and "burns with the fire"
 - [x] A captured text can't be sent again under another id, or back to its
   sender; campfire texts can't be passed on under another name
+- [x] A new phone can't replace the contacts backup before it has been
+  restored; editing and removing contacts is backed up too
 
 ## Next, in order
 
 - [ ] Create the S3 bucket (in Venkateswara's name), set the `S3_*` values on
   Render, then send a photo and a voice note between two phones
-- [ ] Contacts backup: a new phone that adds a contact before the restore has
-  worked replaces the full list on the server; fetch first, as
-  message_backup_service.dart does
 - [ ] Call relay (TURN) username and password are in the app's source: get
   new ones and hand them out from the server instead
 - [ ] iPhone: unsent and Bluetooth photos are saved with their full path,
   which changes when the app is updated; save only the file name
+- [ ] Android may copy the app's data, readable chats included, to the owner's
+  Google backup (`allowBackup` isn't set); decide what to leave out
 - [ ] Android's permanent mesh notification still says "BitChat"; rename
   it to Reach
 - [ ] iPhone: move AppDelegate to Apple's scene lifecycle before the build

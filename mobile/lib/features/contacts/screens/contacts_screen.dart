@@ -803,6 +803,7 @@ class _ContactsTabState extends State<_ContactsTab> {
                         isNameCustomized: name.isNotEmpty || existing.first.isNameCustomized,
                         profilePictureUrl: profilePictureUrl ?? existing.first.profilePictureUrl,
                       ));
+                      widget.messageService.triggerContactsBackup();
                       _loadContacts();
                       if (c.mounted) Navigator.pop(c);
                     },
@@ -905,6 +906,7 @@ class _ContactsTabState extends State<_ContactsTab> {
                   isNameCustomized: name.isNotEmpty,
                 ),
               );
+              widget.messageService.triggerContactsBackup();
               _loadContacts();
               if (ctx.mounted) Navigator.pop(ctx);
             },
@@ -927,6 +929,7 @@ class _ContactsTabState extends State<_ContactsTab> {
           TextButton(
             onPressed: () async {
               await widget.dbService.deleteContact(contact.pubkey);
+              widget.messageService.triggerContactsBackup();
               _loadContacts();
               if (ctx.mounted) Navigator.pop(ctx);
             },

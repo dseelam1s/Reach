@@ -659,18 +659,18 @@ class _AppInitializerState extends State<AppInitializer>
             nearbyPubkeys: messageService.nearbyUsers,
           );
 
-          // Restore contacts on first launch
-          // (needs auth to decrypt backups)
-          final existing = await dbService.getAllContacts();
-          if (existing.isEmpty) {
-            ContactsBackupService().restore(
-              dbService: dbService,
-              privateKey: keyManager.privateKey!,
-              publicKey: keyManager.publicKey!,
-            );
+          // First launch on this phone: bring back what the server has.
+          final contacts = await ContactsBackupService().restoreOnce(
+            dbService: dbService,
+            privateKey: keyManager.privateKey!,
+            publicKey: keyManager.publicKey!,
+          );
+          if (contacts != null && contacts > 0) {
+            messageService.notifyMessagesChanged();
           }
+          // Changes made while offline haven't been backed up yet.
+          messageService.triggerContactsBackup();
 
-          // Not tied to the contacts: someone may already have been added.
           final n = await MessageBackupService().restoreOnce(
             dbService: dbService,
             privateKey: keyManager.privateKey!,
