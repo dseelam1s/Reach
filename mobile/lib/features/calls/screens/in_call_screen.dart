@@ -30,6 +30,11 @@ class _InCallScreenState extends State<InCallScreen> {
     _callSub = widget.callService.callStateStream.listen((session) {
       if (!mounted) return;
       if (session == null || session.state == CallState.ended) {
+        final why = session == null ? null : callEndText(session);
+        if (why != null) {
+          ScaffoldMessenger.of(context)
+              .showSnackBar(SnackBar(content: Text(why)));
+        }
         Navigator.of(context).pop();
         return;
       }
@@ -88,6 +93,7 @@ class _InCallScreenState extends State<InCallScreen> {
   }
 
   String _status(CallSession call) => switch (call.state) {
+        _ when call.reconnecting => 'Reconnecting…',
         CallState.connected => '${callTime(_elapsed)} · Internet',
         _ when call.direction == CallDirection.outgoing => 'Calling…',
         _ => 'Connecting…',
@@ -105,6 +111,13 @@ class _InCallScreenState extends State<InCallScreen> {
     return CallPage(
       call: call,
       status: _status(call),
+      note: call.state != CallState.connected
+          ? null
+          : call.reconnecting
+              ? 'The internet dropped. Stay on the call, Reach is trying to '
+                  'get it back.'
+              : 'If the internet drops, Reach will say so\nand try to '
+                  'reconnect.',
       buttons: call.isVideo ? _videoButtons() : _voiceButtons(),
     );
   }

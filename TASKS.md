@@ -75,6 +75,9 @@ if a decision is needed.
   iPhone app update moves the app's folder
 - [x] An account key the phone can't read for a moment is no longer deleted:
   the app says so and lets the person try again
+- [x] Calls survive a short connection drop: "Reconnecting…" for up to 30
+  seconds, also after changing from Wi-Fi to mobile data, and the app says why
+  a call ended
 
 ## Next, in order
 
@@ -113,12 +116,12 @@ if a decision is needed.
   - [x] Calls: incoming, voice and video
   - [ ] Profile and settings, blocked people
   - [ ] Onboarding
-- [ ] Calls: a short connection drop ends the call at once and gives no
-  reason. Say "Reconnecting…", wait for it to come back, and say why a call
-  ended.
 - [ ] Calls: the call setup passes through the server unsealed, so the server
   could in theory listen in. Seal it with the other person's key, as messages
   are; only then may the call screen say "End-to-end encrypted".
+- [ ] Builds can change by themselves: `mobile/pubspec.lock` is not in git, so
+  each build may pick newer packages, and the iOS build cache can't tell when
+  something changed.
 - [ ] **Waiting for Durgareddy's decision** — Clink: the wireframe shows a
   six-digit code to compare on both phones before connecting. Today the tap
   itself connects, with 5 seconds to undo. Add the code (safer, one more

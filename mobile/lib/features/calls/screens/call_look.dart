@@ -27,6 +27,16 @@ String callTime(Duration d) {
   return d.inHours > 0 ? '${d.inHours}:$rest' : rest;
 }
 
+/// Why a call ended, if that isn't obvious.
+String? callEndText(CallSession call) => switch (call.endReason) {
+      'connection_failed' => 'Call ended: the connection was lost',
+      'no_answer' => 'No answer',
+      'busy' => '${callName(call)} is on another call',
+      'declined' when call.direction == CallDirection.outgoing =>
+        'Call declined',
+      _ => null,
+    };
+
 /// A person in the middle and round buttons at the bottom, on dark blue.
 class CallPage extends StatelessWidget {
   const CallPage({

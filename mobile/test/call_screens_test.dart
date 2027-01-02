@@ -58,11 +58,12 @@ void main() {
   /// On top of another screen, as in the app.
   Future<void> open(WidgetTester tester, Widget screen) async {
     await tester.pumpWidget(MaterialApp(
-        home: Builder(
-            builder: (context) => TextButton(
+        home: Scaffold(
+            body: Builder(
+                builder: (context) => TextButton(
                 onPressed: () => Navigator.push(
                     context, MaterialPageRoute(builder: (_) => screen)),
-                child: const Text('open')))));
+                child: const Text('open'))))));
     await tester.tap(find.text('open'));
     await tester.pump();
     await tester.pump(const Duration(seconds: 1));
@@ -91,9 +92,19 @@ void main() {
     await tester.tap(find.byIcon(Icons.call_end));
     expect(calls.did, ['end']);
 
-    calls.changes.add(null);
+    call.reconnecting = true;
+    calls.changes.add(call);
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('Reconnecting…'), findsOneWidget);
+
+    call
+      ..state = CallState.ended
+      ..endReason = 'connection_failed';
+    calls.changes.add(call);
     await tester.pumpAndSettle();
     expect(find.text('open'), findsOneWidget);
+    expect(find.text('Call ended: the connection was lost'), findsOneWidget);
   });
 
   testWidgets('an incoming call can be accepted or declined', (tester) async {

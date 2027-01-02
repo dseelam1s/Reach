@@ -18,6 +18,12 @@ class CallSession {
   final CallDirection direction;
   final bool isVideo;
   CallState state;
+
+  /// The connection dropped and may come back.
+  bool reconnecting = false;
+
+  /// Once it has ended: 'declined', 'busy', 'no_answer', 'connection_failed'…
+  String? endReason;
   final DateTime startedAt;
   DateTime? connectedAt;
 
@@ -175,6 +181,12 @@ class CallService {
 
   /// Wired in main.dart to persist call logs to the database.
   void Function(CallLog log)? onCallLogged;
+
+  // Replaced in tests, which have no microphone or network.
+  Future<RTCPeerConnection> Function(Map<String, dynamic>) newConnection =
+      createPeerConnection;
+  Future<MediaStream> Function(Map<String, dynamic>) getMedia =
+      (wanted) => navigator.mediaDevices.getUserMedia(wanted);
 
   void setMyPubkey(String pubkey) => _myPubkey = pubkey;
   void setMyName(String? name) => _myName = name;
@@ -417,6 +429,50 @@ class CallService {
 
   // ── Handle signals from remote ───────────────────────────────────────────
 
+  /// Everything about calls that arrives from the server.
+  void handleSignal(Map<String, dynamic> payload) {
+    final type = (payload['__type'] ?? payload['type']) as String? ?? '';
+    final callId = payload['callId'] as String? ?? '';
+    final sdp = payload['sdp'] as String? ?? '';
+    switch (type) {
+      case 'call_offer':
+        handleIncomingOffer(
+          callId: callId,
+          callerPubkey: payload['senderPubkey'] as String? ?? '',
+          callerName: payload['callerName'] as String?,
+          sdp: sdp,
+          sdpType: payload['sdpType'] as String? ?? 'offer',
+          isVideo: payload['isVideo'] as bool? ?? false,
+        );
+      case 'call_answer':
+        handleCallAnswer(
+          callId: callId,
+          sdp: sdp,
+          sdpType: payload['sdpType'] as String? ?? 'answer',
+        );
+      case 'call_restart':
+        handleRestart(
+          callId: callId,
+          attempt: payload['attempt'] as int? ?? 0,
+          sdp: sdp,
+          sdpType: payload['sdpType'] as String? ?? '',
+        );
+      case 'call_ice':
+        handleIceCandidate(
+          callId: callId,
+          candidate: payload['candidate'] as String? ?? '',
+          sdpMid: payload['sdpMid'] as String? ?? '',
+          sdpMLineIndex: payload['sdpMLineIndex'] as int? ?? 0,
+        );
+      case 'call_ended':
+        handleCallEnded(callId);
+      case 'call_declined':
+        handleCallDeclined(callId);
+      case 'call_busy':
+        handleCallBusy(callId);
+    }
+  }
+
   Future<void> handleCallAnswer({
     required String callId,
     required String sdp,
@@ -537,9 +593,10 @@ class CallService {
   Future<void> _setupPeerConnection() async {
     _sentLocalCandidates.clear();
     unawaited(refreshIceServers()); // for the next call, if it is due
-    _peerConnection = await createPeerConnection({'iceServers': _iceServers});
+    final pc = await newConnection({'iceServers': _iceServers});
+    _peerConnection = pc;
 
-    _peerConnection!.onIceCandidate = (candidate) async {
+    pc.onIceCandidate = (candidate) async {
       final call = _currentCall;
       if (call == null) return;
       final payload = {
@@ -556,7 +613,7 @@ class CallService {
       await _sendSignal(call.remotePubkey, payload);
     };
 
-    _peerConnection!.onTrack = (event) {
+    pc.onTrack = (event) {
       if (event.streams.isNotEmpty) {
         _remoteStream = event.streams[0];
         _remoteStreamController.add(_remoteStream);
@@ -565,15 +622,118 @@ class CallService {
 
     _peerConnection!.onConnectionState = (state) {
       debugPrint('[CALL] connection state: $state');
-      if (state == RTCPeerConnectionState.RTCPeerConnectionStateFailed ||
-          state == RTCPeerConnectionState.RTCPeerConnectionStateDisconnected) {
-        _endCallLocally(reason: 'connection_failed');
+      final call = _currentCall;
+      if (call == null || !identical(pc, _peerConnection)) return;
+      switch (state) {
+        case RTCPeerConnectionState.RTCPeerConnectionStateConnected:
+          _connectionBack(call);
+        case RTCPeerConnectionState.RTCPeerConnectionStateFailed:
+        case RTCPeerConnectionState.RTCPeerConnectionStateDisconnected:
+          _connectionLost(call);
+        default:
       }
     };
   }
 
+  // ── Dropped connection ───────────────────────────────────────────────────
+
+  /// How long a dropped call may take to come back.
+  static const reconnectFor = Duration(seconds: 30);
+  Timer? _giveUpTimer;
+  Timer? _restartTimer;
+  int _restarts = 0;
+
+  void _connectionLost(CallSession call) {
+    if (call.state != CallState.connected || call.reconnecting) return;
+    call.reconnecting = true;
+    _notifyState();
+    _giveUpTimer = Timer(reconnectFor, () async {
+      await _sendSignal(call.remotePubkey,
+          {'__type': 'call_ended', 'callId': call.callId});
+      await _endCallLocally(reason: 'connection_failed');
+    });
+    // Short drops heal by themselves. After a change of network they can't:
+    // the two phones have to tell each other their new addresses. Only the
+    // caller starts that, so that they don't both do it at once.
+    if (call.direction != CallDirection.outgoing) return;
+    void tryAgain() {
+      _restartTimer = Timer(const Duration(seconds: 5), tryAgain);
+      _restartConnection(call);
+    }
+
+    _restartTimer = Timer(const Duration(seconds: 2), tryAgain);
+  }
+
+  void _connectionBack(CallSession call) {
+    _stopReconnecting();
+    if (!call.reconnecting) return;
+    call.reconnecting = false;
+    _notifyState();
+  }
+
+  void _stopReconnecting() {
+    _giveUpTimer?.cancel();
+    _restartTimer?.cancel();
+  }
+
+  Future<void> _restartConnection(CallSession call) async {
+    final pc = _peerConnection;
+    if (pc == null || !_signalingService.isConnected) return;
+    try {
+      final attempt = ++_restarts;
+      final constraints = _sdpConstraints(video: call.isVideo);
+      (constraints['mandatory'] as Map)['IceRestart'] = true;
+      final offer = await pc.createOffer(constraints);
+      await pc.setLocalDescription(offer);
+      await _sendSignal(call.remotePubkey, {
+        '__type': 'call_restart',
+        'callId': call.callId,
+        'attempt': attempt,
+        'sdp': offer.sdp,
+        'sdpType': offer.type,
+      });
+    } catch (e) {
+      debugPrint('[CALL] restart failed: $e');
+    }
+  }
+
+  /// The caller's new addresses, or the answer to mine.
+  Future<void> handleRestart({
+    required String callId,
+    required int attempt,
+    required String sdp,
+    required String sdpType,
+  }) async {
+    final call = _currentCall;
+    final pc = _peerConnection;
+    if (call == null ||
+        pc == null ||
+        call.callId != callId ||
+        call.state != CallState.connected) {
+      return;
+    }
+    final isOffer = sdpType == 'offer';
+    if (isOffer == (call.direction == CallDirection.outgoing)) return;
+    if (!isOffer && attempt != _restarts) return; // to an earlier try
+    try {
+      await pc.setRemoteDescription(RTCSessionDescription(sdp, sdpType));
+      if (!isOffer) return;
+      final answer = await pc.createAnswer(_sdpConstraints(video: call.isVideo));
+      await pc.setLocalDescription(answer);
+      await _sendSignal(call.remotePubkey, {
+        '__type': 'call_restart',
+        'callId': callId,
+        'attempt': attempt,
+        'sdp': answer.sdp,
+        'sdpType': answer.type,
+      });
+    } catch (e) {
+      debugPrint('[CALL] restart failed: $e');
+    }
+  }
+
   Future<void> _startLocalStream({bool isVideo = false}) async {
-    _localStream = await navigator.mediaDevices.getUserMedia({
+    _localStream = await getMedia({
       'audio': true,
       'video': isVideo
           ? {'facingMode': 'user', 'width': {'ideal': 640}, 'height': {'ideal': 480}}
@@ -605,6 +765,9 @@ class CallService {
 
   Future<void> _endCallLocally({required String reason}) async {
     final call = _currentCall;
+    if (call?.state == CallState.ended) return; // already on its way out
+    _stopReconnecting();
+    _restarts = 0;
 
     // Log the call before clearing state
     if (call != null && reason != 'disposed') {
@@ -623,7 +786,10 @@ class CallService {
       ));
     }
 
-    _currentCall?.state = CallState.ended;
+    call
+      ?..endReason = reason
+      ..reconnecting = false
+      ..state = CallState.ended;
     _notifyState();
 
     // Stale candidate queues must not leak into the next call's connection.
@@ -650,6 +816,7 @@ class CallService {
 
     // Small delay so UI can show ended state, then clear
     await Future.delayed(const Duration(milliseconds: 500));
+    if (!identical(_currentCall, call)) return; // the next call has begun
     _currentCall = null;
     _notifyState();
   }

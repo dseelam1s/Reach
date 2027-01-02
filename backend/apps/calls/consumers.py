@@ -18,7 +18,7 @@ from apps.safety.rules import is_blocked, muted_by, wants_push
 User = get_user_model()
 
 _ROUTABLE_TYPES = {
-    'call_offer', 'call_answer', 'call_ice',
+    'call_offer', 'call_answer', 'call_ice', 'call_restart',
     'call_ended', 'call_declined', 'call_busy',
 }
 

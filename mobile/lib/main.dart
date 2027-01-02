@@ -580,40 +580,7 @@ class _AppInitializerState extends State<AppInitializer>
       };
 
       // Route call signals arriving from the WebSocket server into CallService
-      signalingService.onSignalReceived = (payload) {
-        final type = payload['__type'] as String? ?? payload['type'] as String? ?? '';
-        final callId = payload['callId'] as String? ?? '';
-        switch (type) {
-          case 'call_offer':
-            callService.handleIncomingOffer(
-              callId: callId,
-              callerPubkey: payload['senderPubkey'] as String? ?? '',
-              callerName: payload['callerName'] as String?,
-              sdp: payload['sdp'] as String? ?? '',
-              sdpType: payload['sdpType'] as String? ?? 'offer',
-              isVideo: payload['isVideo'] as bool? ?? false,
-            );
-          case 'call_answer':
-            callService.handleCallAnswer(
-              callId: callId,
-              sdp: payload['sdp'] as String? ?? '',
-              sdpType: payload['sdpType'] as String? ?? 'answer',
-            );
-          case 'call_ice':
-            callService.handleIceCandidate(
-              callId: callId,
-              candidate: payload['candidate'] as String? ?? '',
-              sdpMid: payload['sdpMid'] as String? ?? '',
-              sdpMLineIndex: (payload['sdpMLineIndex'] as int?) ?? 0,
-            );
-          case 'call_ended':
-            callService.handleCallEnded(callId);
-          case 'call_declined':
-            callService.handleCallDeclined(callId);
-          case 'call_busy':
-            callService.handleCallBusy(callId);
-        }
-      };
+      signalingService.onSignalReceived = callService.handleSignal;
 
       // Persist call logs to DB
       callService.onCallLogged = (log) => dbService.insertCallLog(log);

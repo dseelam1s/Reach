@@ -129,3 +129,17 @@ real phone unless it says so.
   (video can't be added to a running call yet).
 - The label says "Encrypted call", not "End-to-end encrypted": see the open
   task about the call setup.
+
+## Calls survive a short connection drop
+
+- Before: the smallest drop ended the call at once, without a word.
+- Now both phones show "Reconnecting…" for up to 30 seconds. Short drops heal by
+  themselves; after a change of network the caller's phone sends its new
+  addresses and the call goes on. If it doesn't come back, the app says "Call
+  ended: the connection was lost". Also new: "No answer", "Call declined",
+  "… is on another call".
+- Fixed on the way: calling someone within half a second of hanging up was cut
+  off by the previous call.
+- Tested with two pretend phones in one test (drop, change of network, gone for
+  good, hanging up meanwhile). Whether the sound really comes back needs two
+  real phones. Both need the new build.
