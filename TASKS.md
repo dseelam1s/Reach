@@ -73,6 +73,8 @@ if a decision is needed.
   in the app's source is only used until the server has its own
 - [x] Saved photos, recordings and contact pictures are found again after an
   iPhone app update moves the app's folder
+- [x] An account key the phone can't read for a moment is no longer deleted:
+  the app says so and lets the person try again
 
 ## Next, in order
 
@@ -88,9 +90,6 @@ if a decision is needed.
   the relay provider, set `TURN_URLS`, `TURN_USERNAME` and `TURN_CREDENTIAL` on
   Render (see `backend/.env.example`), then delete `builtInIceServers` from
   `call_service.dart` and switch the old login off at the provider
-- [ ] Decide: if Android can't read the account key once, the storage library
-  deletes it (`resetOnError`), and with no backup the account is lost. Keeping
-  it means showing an error and letting the person retry
 - [ ] iPhone: move AppDelegate to Apple's scene lifecycle before the build
   machine switches to Xcode 27, where apps without it may not launch
 - [ ] **New look: match `design/wireframes.html`** (open it in a browser; 11

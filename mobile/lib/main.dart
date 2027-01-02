@@ -10,6 +10,7 @@ import 'package:permission_handler/permission_handler.dart';
 import 'package:bitchat_messenger/core/account_wipe.dart';
 import 'package:bitchat_messenger/core/app_files.dart';
 import 'package:bitchat_messenger/core/key_manager.dart';
+import 'package:bitchat_messenger/features/auth/screens/key_unreadable_screen.dart';
 import 'package:bitchat_messenger/core/message_notifier.dart';
 import 'package:bitchat_messenger/core/push_config.dart';
 import 'package:bitchat_messenger/core/theme.dart';
@@ -310,6 +311,7 @@ class _AppInitializerState extends State<AppInitializer>
   SignalingService? _signalingService;
   NativeCalls? _nativeCalls;
   KeyManager? _pendingKeyManager;
+  bool _keyUnreadable = false;
   late AnimationController _pulseController;
 
   @override
@@ -373,6 +375,8 @@ class _AppInitializerState extends State<AppInitializer>
   // Called by iOS when the app returns to foreground after being suspended
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    // A locked iPhone can't read the key; it can once it is in someone's hand.
+    if (state == AppLifecycleState.resumed && _keyUnreadable) _retryKey();
     if (state == AppLifecycleState.resumed && !_isLoading) {
       // Re-start BLE discovery — iOS kills scanning when app goes to background
       _bitchatService?.restartBle();
@@ -438,18 +442,25 @@ class _AppInitializerState extends State<AppInitializer>
 
       // Single secure-storage read — loads keys + username in one pass.
       // Request permissions in parallel since neither depends on the other.
-      final results = await Future.wait([
-        keyManager.loadExistingKeys(),
+      final results = await Future.wait<bool?>([
+        keyManager.loadExistingKeys().then<bool?>((found) => found,
+            onError: (Object e) {
+          debugPrint('[KEYS] can\'t read the account key: $e');
+          return null;
+        }),
         _requestPermissions().then((_) => false), // returns false, ignored
       ]);
       final hasKey = results[0];
 
-      if (!hasKey) {
-        // No key on device — show onboarding (Start Fresh / Restore)
+      if (hasKey != true) {
         if (mounted) {
           setState(() {
             _isLoading = false;
-            _needsOnboarding = true;
+            // No key on device: show onboarding (Start Fresh / Restore).
+            // Unreadable is not the same as none: don't offer a new account
+            // to someone who has one.
+            _needsOnboarding = hasKey == false;
+            _keyUnreadable = hasKey == null;
           });
         }
         return;
@@ -461,6 +472,14 @@ class _AppInitializerState extends State<AppInitializer>
       await Future.delayed(const Duration(seconds: 3));
       if (mounted) _initialize();
     }
+  }
+
+  void _retryKey() {
+    setState(() {
+      _keyUnreadable = false;
+      _isLoading = true;
+    });
+    _initialize();
   }
 
   // Called after onboarding (Start Fresh or Restore) completes
@@ -733,6 +752,15 @@ class _AppInitializerState extends State<AppInitializer>
 
   @override
   Widget build(BuildContext context) {
+    if (_keyUnreadable) {
+      return KeyUnreadableScreen(
+        onRetry: _retryKey,
+        onGiveUp: () => setState(() {
+          _keyUnreadable = false;
+          _needsOnboarding = true;
+        }),
+      );
+    }
     if (_needsOnboarding && _pendingKeyManager != null) {
       return OnboardingScreen(
         keyManager: _pendingKeyManager!,

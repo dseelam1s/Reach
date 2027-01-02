@@ -32,3 +32,14 @@ real phone unless it says so.
   photos, embers and contact pictures saved with a full path went missing. Only
   the name is saved now. Files saved the old way are found too.
 - Tests: `app_files_test.dart` moves the folder and opens everything again.
+
+## The account key is never thrown away by a read error
+
+- Android can fail to read the protected storage once. The library then deleted
+  the key, and with it an account without a backup. Now nothing is deleted:
+  "Can't open your account right now", with "Try again". It also retries by
+  itself when the app is opened again.
+- Restoring a backup or making a new account is still possible from there, after
+  a warning.
+- Tests: 202 app tests pass (53 queue, 149 other) together with the change above;
+  analyze 0 errors.

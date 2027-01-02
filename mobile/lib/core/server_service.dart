@@ -3,12 +3,12 @@ import 'dart:io';
 import 'package:mime/mime.dart';
 
 import 'package:firebase_messaging/firebase_messaging.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 import 'package:http_parser/http_parser.dart';
 import 'package:nostr_tools/nostr_tools.dart';
 
 import 'package:bitchat_messenger/core/constants.dart';
+import 'package:bitchat_messenger/core/secure_store.dart';
 
 /// Handles all communication with the BitChat comfort-layer server.
 ///
@@ -19,7 +19,6 @@ class ServerService {
   factory ServerService() => _instance;
   ServerService._internal();
 
-  final _secureStorage = const FlutterSecureStorage();
   final _eventApi = EventApi();
   final _client = http.Client();
 
@@ -71,22 +70,32 @@ class ServerService {
   // ── Token persistence ────────────────────────────────────────────────────
 
   Future<void> _loadTokens() async {
-    _accessToken = await _secureStorage.read(key: 'server_access_token');
-    _refreshToken = await _secureStorage.read(key: 'server_refresh_token');
+    try {
+      _accessToken = await secureStore.read(key: 'server_access_token');
+      _refreshToken = await secureStore.read(key: 'server_refresh_token');
+    } catch (_) {
+      // Unreadable: the ones in memory still work, and signing in makes new ones.
+    }
   }
 
   Future<void> _saveTokens(String access, String refresh) async {
     _accessToken = access;
     _refreshToken = refresh;
-    await _secureStorage.write(key: 'server_access_token', value: access);
-    await _secureStorage.write(key: 'server_refresh_token', value: refresh);
+    try {
+      await secureStore.write(key: 'server_access_token', value: access);
+      await secureStore.write(key: 'server_refresh_token', value: refresh);
+    } catch (_) {
+      // Lasts until the app is closed; then it signs in again.
+    }
   }
 
   Future<void> _clearTokens() async {
     _accessToken = null;
     _refreshToken = null;
-    await _secureStorage.delete(key: 'server_access_token');
-    await _secureStorage.delete(key: 'server_refresh_token');
+    try {
+      await secureStore.delete(key: 'server_access_token');
+      await secureStore.delete(key: 'server_refresh_token');
+    } catch (_) {}
   }
 
   // ── HTTP helpers ─────────────────────────────────────────────────────────
@@ -263,18 +272,15 @@ class ServerService {
           .timeout(const Duration(seconds: 10));
       if (res.statusCode == 200) {
         final data = jsonDecode(res.body) as Map<String, dynamic>;
-        _accessToken = data['access'] as String;
-        await _secureStorage.write(
-            key: 'server_access_token', value: _accessToken);
         // ROTATE_REFRESH_TOKENS is on server-side: each refresh returns a new
         // refresh token and blacklists the old one. Discarding the new one
         // kills auth on the SECOND refresh (~2h in) until app restart.
         final newRefresh = data['refresh'] as String?;
-        if (newRefresh != null && newRefresh.isNotEmpty) {
-          _refreshToken = newRefresh;
-          await _secureStorage.write(
-              key: 'server_refresh_token', value: newRefresh);
-        }
+        await _saveTokens(
+            data['access'] as String,
+            newRefresh != null && newRefresh.isNotEmpty
+                ? newRefresh
+                : _refreshToken!);
         return true;
       }
     } catch (e) {

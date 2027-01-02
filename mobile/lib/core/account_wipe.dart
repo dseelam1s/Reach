@@ -2,11 +2,11 @@ import 'dart:io';
 
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:bitchat_messenger/core/database_service.dart';
+import 'package:bitchat_messenger/core/secure_store.dart';
 
 /// Erases everything Reach keeps on this phone, after the account was deleted
 /// on the server.
@@ -31,7 +31,7 @@ class AccountWipe {
   static Future<void> run(DatabaseService db,
       {Directory? documents, Directory? cache}) async {
     await markPending();
-    await const FlutterSecureStorage().deleteAll();
+    await eraseSecureStore();
     await db.deleteEverything();
     await _deleteFiles(
       documents ?? await getApplicationDocumentsDirectory(),

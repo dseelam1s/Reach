@@ -1,14 +1,15 @@
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:flutter/services.dart' show PlatformException;
 import 'package:nostr_tools/nostr_tools.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
+
+import 'package:bitchat_messenger/core/secure_store.dart';
 
 class KeyManager {
   String? _privateKey;
   String? _publicKey;
   String? _username;
   final _keyApi = KeyApi();
-  final _secureStorage = const FlutterSecureStorage();
 
   String? get privateKey => _privateKey;
   String? get publicKey => _publicKey;
@@ -18,8 +19,9 @@ class KeyManager {
   /// Load existing keys from secure storage. Returns true if a valid key was
   /// found and loaded, false if no key exists (first install / new device).
   /// Does NOT generate a new key — call generateKeyPair() for that.
+  /// Throws if the storage can't be read: there may well be an account then.
   Future<bool> loadExistingKeys() async {
-    String? savedPrivateKey = await _secureStorage.read(key: 'privateKey');
+    String? savedPrivateKey = await secureStore.read(key: 'privateKey');
 
     if (savedPrivateKey == null) {
       // Migrate from old SharedPreferences storage if present
@@ -27,7 +29,7 @@ class KeyManager {
       final oldKey = prefs.getString('privateKey');
       if (oldKey != null && _keyApi.isValidPrivateKey(oldKey)) {
         savedPrivateKey = oldKey;
-        await _secureStorage.write(key: 'privateKey', value: oldKey);
+        await secureStore.write(key: 'privateKey', value: oldKey);
         await prefs.remove('privateKey');
       }
     }
@@ -51,7 +53,18 @@ class KeyManager {
 
     _privateKey = _keyApi.generatePrivateKey();
     _publicKey = _keyApi.getPublicKey(_privateKey!);
-    await _secureStorage.write(key: 'privateKey', value: _privateKey!);
+    await _saveKey(_privateKey!);
+  }
+
+  /// The user has chosen this key. If the storage is broken, what it still holds
+  /// can't be read anyway: empty it, so at least this key is kept.
+  Future<void> _saveKey(String key) async {
+    try {
+      await secureStore.write(key: 'privateKey', value: key);
+    } on PlatformException {
+      await eraseSecureStore();
+      await secureStore.write(key: 'privateKey', value: key);
+    }
   }
 
   Future<void> setUsername(String? name) async {
@@ -68,7 +81,7 @@ class KeyManager {
   Future<void> loadKeys(String privateKeyHex, String publicKeyHex) async {
     _privateKey = privateKeyHex;
     _publicKey = publicKeyHex;
-    await _secureStorage.write(key: 'privateKey', value: privateKeyHex);
+    await _saveKey(privateKeyHex);
   }
 
   // Generate a unique message ID
@@ -82,7 +95,7 @@ class KeyManager {
   /// If keys are already loaded in memory, skips the storage read.
   Future<bool> hasStoredKey() async {
     if (_privateKey != null) return true;
-    final key = await _secureStorage.read(key: 'privateKey');
+    final key = await secureStore.read(key: 'privateKey');
     return key != null && _keyApi.isValidPrivateKey(key);
   }
 }
