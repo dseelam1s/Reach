@@ -236,210 +236,214 @@ class _ProfileScreenState extends State<ProfileScreen>
     final muted = isDark ? AppColors.darkTextMuted : AppColors.textMuted;
     final name = _usernameController.text.trim();
 
+    // No blue bar here, so the clock and battery need the page's own contrast.
     return Scaffold(
-      body: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(14, 16, 14, 24),
-          children: [
-            Center(
-              child: Semantics(
-                button: true,
-                label: 'Change profile picture',
-                child: GestureDetector(
-                  onTap: _showProfilePictureOptions,
-                  child: Stack(
-                    children: [
-                      PeerAvatar(
-                        name: name,
-                        localPath: _localProfilePicturePath,
-                        picUrl: _profilePictureUrl,
-                        size: 84,
-                        bgColor: AppColors.primary,
-                      ),
-                      Positioned(
-                        right: 0,
-                        bottom: 0,
-                        child: Container(
-                          width: 28,
-                          height: 28,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            color: AppColors.primaryDark,
-                            border: Border.all(
-                                color: Theme.of(context)
-                                    .scaffoldBackgroundColor,
-                                width: 2.5),
-                          ),
-                          child: const Icon(Icons.camera_alt,
-                              size: 13, color: Colors.white),
+      body: AnnotatedRegion<SystemUiOverlayStyle>(
+        value: isDark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark,
+        child: SafeArea(
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(14, 16, 14, 24),
+            children: [
+              Center(
+                child: Semantics(
+                  button: true,
+                  label: 'Change profile picture',
+                  child: GestureDetector(
+                    onTap: _showProfilePictureOptions,
+                    child: Stack(
+                      children: [
+                        PeerAvatar(
+                          name: name,
+                          localPath: _localProfilePicturePath,
+                          picUrl: _profilePictureUrl,
+                          size: 84,
+                          bgColor: AppColors.primary,
                         ),
+                        Positioned(
+                          right: 0,
+                          bottom: 0,
+                          child: Container(
+                            width: 28,
+                            height: 28,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: AppColors.primaryDark,
+                              border: Border.all(
+                                  color: Theme.of(context)
+                                      .scaffoldBackgroundColor,
+                                  width: 2.5),
+                            ),
+                            child: const Icon(Icons.camera_alt,
+                                size: 13, color: Colors.white),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 6),
+              Center(
+                child: TextButton.icon(
+                  onPressed: _showEditNameDialog,
+                  iconAlignment: IconAlignment.end,
+                  style: TextButton.styleFrom(
+                      foregroundColor:
+                          Theme.of(context).colorScheme.onSurface),
+                  icon: Icon(Icons.edit, size: 15, color: muted),
+                  label: Text(name.isNotEmpty ? name : 'Set your name',
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                          fontSize: 21, fontWeight: FontWeight.w800)),
+                ),
+              ),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Flexible(
+                    child: TextButton.icon(
+                      onPressed: () {
+                        Clipboard.setData(ClipboardData(text: '#$shortId'));
+                        ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(content: Text('ID copied')));
+                      },
+                      icon: const Icon(Icons.copy, size: 15),
+                      label: Text('#$shortId',
+                          style: const TextStyle(
+                              fontSize: 16,
+                              letterSpacing: 1.5,
+                              fontWeight: FontWeight.w700)),
+                    ),
+                  ),
+                  Flexible(
+                    child: TextButton.icon(
+                      onPressed: () => SharePlus.instance.share(ShareParams(
+                          text: 'Find me on Reach — my ID is #$shortId')),
+                      icon: const Icon(Icons.share_outlined, size: 16),
+                      label: const Text('Share'),
+                    ),
+                  ),
+                ],
+              ),
+              Text(
+                'No phone number: your ID is how people find you.',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 12.5, color: muted),
+              ),
+              const SizedBox(height: 14),
+              ListenableBuilder(
+                listenable: service.visibility,
+                builder: (_, __) {
+                  final v = service.visibility;
+                  return SettingRow.toggle(
+                    icon: Icons.radar,
+                    color: AppColors.primary,
+                    title: 'Visible on Radar',
+                    detail:
+                        visibilityText(visible: v.visible, synced: v.synced),
+                    value: v.visible,
+                    onChanged: v.setVisible,
+                  );
+                },
+              ),
+              SettingRow(
+                icon: Icons.notifications_outlined,
+                color: const Color(0xFF7C3AED),
+                title: 'Notifications',
+                detail: switch (_notificationsOff) {
+                  null => 'Messages and calls',
+                  true => 'Off: you won\'t hear about messages and calls',
+                  false => 'On for messages and calls',
+                },
+                trailing: _notificationsOff == true
+                    ? const Pill('Turn on', tone: Tone.amber)
+                    : null,
+                onTap: _openNotifications,
+              ),
+              ListenableBuilder(
+                listenable: peers,
+                builder: (_, __) {
+                  final mutedChats = peers.muted.length;
+                  final blocked = peers.blocked.length;
+                  return Column(
+                    children: [
+                      SettingRow(
+                        icon: Icons.notifications_off_outlined,
+                        color: const Color(0xFF64748B),
+                        title: 'Muted chats',
+                        detail: switch (mutedChats) {
+                          0 => 'None',
+                          1 => '1 chat muted',
+                          _ => '$mutedChats chats muted',
+                        },
+                        onTap: () =>
+                            _open(MutedChatsScreen(messageService: service)),
+                      ),
+                      SettingRow(
+                        icon: Icons.key_outlined,
+                        color: AppColors.unread,
+                        title: 'Key backup',
+                        detail: _backupActive
+                            ? 'Backed up · tap to redo'
+                            : _needsNewBackup
+                                ? 'Set a new password'
+                                : 'Without it, a lost phone is a lost account',
+                        trailing: _backupActive
+                            ? const Pill('✓ Done', tone: Tone.green)
+                            : const Pill('Not done', tone: Tone.amber),
+                        onTap: _showBackupDialog,
+                      ),
+                      SettingRow(
+                        icon: Icons.block,
+                        color: AppColors.error,
+                        title: 'Blocked people',
+                        detail: switch (blocked) {
+                          0 => 'Nobody',
+                          1 => '1 person',
+                          _ => '$blocked people',
+                        },
+                        onTap: () =>
+                            _open(BlockedPeopleScreen(messageService: service)),
                       ),
                     ],
-                  ),
+                  );
+                },
+              ),
+              SettingRow(
+                icon: Icons.local_fire_department_outlined,
+                color: AppColors.fire,
+                title: 'Embers',
+                detail: 'Moments you kept from campfires',
+                onTap: () =>
+                    _open(EmberShelfScreen(dbService: service.dbService)),
+              ),
+              SettingRow(
+                icon: Icons.settings_outlined,
+                color: const Color(0xFF475569),
+                title: 'More settings',
+                detail: 'Read receipts, message backup, light or dark, privacy',
+                onTap: () => _open(SettingsScreen(messageService: service)),
+              ),
+              const SizedBox(height: 10),
+              OutlinedButton(
+                style: OutlinedButton.styleFrom(
+                  foregroundColor:
+                      isDark ? const Color(0xFFFCA5A5) : const Color(0xFFB91C1C),
+                  side: BorderSide(
+                      width: 1.5,
+                      color: isDark
+                          ? const Color(0xFF7F1D1D)
+                          : const Color(0xFFF1B4B4)),
                 ),
-              ),
-            ),
-            const SizedBox(height: 6),
-            Center(
-              child: TextButton.icon(
-                onPressed: _showEditNameDialog,
-                iconAlignment: IconAlignment.end,
-                style: TextButton.styleFrom(
-                    foregroundColor:
-                        Theme.of(context).colorScheme.onSurface),
-                icon: Icon(Icons.edit, size: 15, color: muted),
-                label: Text(name.isNotEmpty ? name : 'Set your name',
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(
-                        fontSize: 21, fontWeight: FontWeight.w800)),
-              ),
-            ),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Flexible(
-                  child: TextButton.icon(
-                    onPressed: () {
-                      Clipboard.setData(ClipboardData(text: '#$shortId'));
-                      ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(content: Text('ID copied')));
-                    },
-                    icon: const Icon(Icons.copy, size: 15),
-                    label: Text('#$shortId',
-                        style: const TextStyle(
-                            fontSize: 16,
-                            letterSpacing: 1.5,
-                            fontWeight: FontWeight.w700)),
-                  ),
+                onPressed: () => showDialog<void>(
+                  context: context,
+                  barrierDismissible: false,
+                  builder: (_) => DeleteAccountDialog(messageService: service),
                 ),
-                Flexible(
-                  child: TextButton.icon(
-                    onPressed: () => SharePlus.instance.share(ShareParams(
-                        text: 'Find me on Reach — my ID is #$shortId')),
-                    icon: const Icon(Icons.share_outlined, size: 16),
-                    label: const Text('Share'),
-                  ),
-                ),
-              ],
-            ),
-            Text(
-              'No phone number: your ID is how people find you.',
-              textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 12.5, color: muted),
-            ),
-            const SizedBox(height: 14),
-            ListenableBuilder(
-              listenable: service.visibility,
-              builder: (_, __) {
-                final v = service.visibility;
-                return SettingRow.toggle(
-                  icon: Icons.radar,
-                  color: AppColors.primary,
-                  title: 'Visible on Radar',
-                  detail:
-                      visibilityText(visible: v.visible, synced: v.synced),
-                  value: v.visible,
-                  onChanged: v.setVisible,
-                );
-              },
-            ),
-            SettingRow(
-              icon: Icons.notifications_outlined,
-              color: const Color(0xFF7C3AED),
-              title: 'Notifications',
-              detail: switch (_notificationsOff) {
-                null => 'Messages and calls',
-                true => 'Off: you won\'t hear about messages and calls',
-                false => 'On for messages and calls',
-              },
-              trailing: _notificationsOff == true
-                  ? const Pill('Turn on', tone: Tone.amber)
-                  : null,
-              onTap: _openNotifications,
-            ),
-            ListenableBuilder(
-              listenable: peers,
-              builder: (_, __) {
-                final mutedChats = peers.muted.length;
-                final blocked = peers.blocked.length;
-                return Column(
-                  children: [
-                    SettingRow(
-                      icon: Icons.notifications_off_outlined,
-                      color: const Color(0xFF64748B),
-                      title: 'Muted chats',
-                      detail: switch (mutedChats) {
-                        0 => 'None',
-                        1 => '1 chat muted',
-                        _ => '$mutedChats chats muted',
-                      },
-                      onTap: () =>
-                          _open(MutedChatsScreen(messageService: service)),
-                    ),
-                    SettingRow(
-                      icon: Icons.key_outlined,
-                      color: AppColors.unread,
-                      title: 'Key backup',
-                      detail: _backupActive
-                          ? 'Backed up · tap to redo'
-                          : _needsNewBackup
-                              ? 'Set a new password'
-                              : 'Without it, a lost phone is a lost account',
-                      trailing: _backupActive
-                          ? const Pill('✓ Done', tone: Tone.green)
-                          : const Pill('Not done', tone: Tone.amber),
-                      onTap: _showBackupDialog,
-                    ),
-                    SettingRow(
-                      icon: Icons.block,
-                      color: AppColors.error,
-                      title: 'Blocked people',
-                      detail: switch (blocked) {
-                        0 => 'Nobody',
-                        1 => '1 person',
-                        _ => '$blocked people',
-                      },
-                      onTap: () =>
-                          _open(BlockedPeopleScreen(messageService: service)),
-                    ),
-                  ],
-                );
-              },
-            ),
-            SettingRow(
-              icon: Icons.local_fire_department_outlined,
-              color: AppColors.fire,
-              title: 'Embers',
-              detail: 'Moments you kept from campfires',
-              onTap: () =>
-                  _open(EmberShelfScreen(dbService: service.dbService)),
-            ),
-            SettingRow(
-              icon: Icons.settings_outlined,
-              color: const Color(0xFF475569),
-              title: 'More settings',
-              detail: 'Read receipts, message backup, light or dark, privacy',
-              onTap: () => _open(SettingsScreen(messageService: service)),
-            ),
-            const SizedBox(height: 10),
-            OutlinedButton(
-              style: OutlinedButton.styleFrom(
-                foregroundColor:
-                    isDark ? const Color(0xFFFCA5A5) : const Color(0xFFB91C1C),
-                side: BorderSide(
-                    width: 1.5,
-                    color: isDark
-                        ? const Color(0xFF7F1D1D)
-                        : const Color(0xFFF1B4B4)),
+                child: const Text('Delete account'),
               ),
-              onPressed: () => showDialog<void>(
-                context: context,
-                barrierDismissible: false,
-                builder: (_) => DeleteAccountDialog(messageService: service),
-              ),
-              child: const Text('Delete account'),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );

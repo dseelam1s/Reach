@@ -7,7 +7,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
 from bitchat.models import BitChatIdentity, Message
-from apps.common import upload_file
+from apps.common import tell, upload_file
 from apps.push.firebase_utils import send_push  # used in message_send
 from apps.safety.rules import is_blocked, wants_push
 from .serializers import ReceiptSerializer, SendMessageSerializer
@@ -46,6 +46,20 @@ def message_send(request):
             'status':            Message.STATUS_SENT,
         },
     )
+
+    # Their phone may be connected right now; it only fetches after a reconnect.
+    # Sent again for a repeat too, until they have it. Phones drop duplicates.
+    if msg.sender_pubkey == sender_pub and msg.status == Message.STATUS_SENT:
+        tell(msg.receiver_pubkey, {
+            'type':             'dm',
+            'senderPubkey':     sender_pub,
+            'messageId':        msg.message_id,
+            'encryptedContent': msg.encrypted_content,
+            'timestamp':        msg.timestamp,
+            'senderName':       msg.sender_name,
+            'messageType':      msg.message_type,
+            'duration':         msg.duration,
+        })
 
     if created and wants_push(data['receiver_pubkey'], sender_pub, msg.message_type):
         try:
@@ -111,7 +125,7 @@ def message_fetch(request):
 @api_view(['POST'])
 @permission_classes([IsAuthenticated])
 def message_receipt(request):
-    """Mark a message as read. Sends read receipt push to sender."""
+    """Mark a message as delivered or read, and tell the sender if connected."""
     serializer = ReceiptSerializer(data=request.data)
     if not serializer.is_valid():
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
@@ -135,6 +149,17 @@ def message_receipt(request):
         msg.delivered_at = timezone.now()
         msg.save(update_fields=['status', 'delivered_at'])
 
+    else:
+        return Response({'ok': True})
+
+    # Ticks for a sender who is connected. Not for groups: in a blind group it
+    # would tell who a member is.
+    if msg.message_type != 'group_dm' and not is_blocked(msg.sender_pubkey, pubkey):
+        tell(msg.sender_pubkey, {
+            'type':         'read_receipt' if new_status == 'read' else 'delivery_receipt',
+            'senderPubkey': pubkey,
+            'messageId':    message_id,
+        })
     return Response({'ok': True})
 
 

@@ -261,3 +261,18 @@ Not merged to `main`: that waits for the phone test and approval.
   This settles point 1 of the summary above.
 - Tested against the server only, not yet from the app on a phone.
 - Three empty "storage test" accounts from the failed checks are still there.
+
+## First test on a real phone (Jan 1, 2027)
+
+Realme (Android 12) against a second Android phone simulated on the laptop, both
+with the new app, over the live server. Still going on.
+
+- Works: updating over the old version keeps account and chats, all main screens,
+  new account, key backup, finding someone by ID, messages and read ticks both
+  ways, waiting messages while offline.
+- **Found and fixed: a message written offline stayed away from the other phone.**
+  Just after coming back online, Reach sends over the web route, and the server
+  stored it without telling the connected receiver. It said "Sent" but showed up
+  only after the other phone reconnected or Reach was restarted. Ticks had the
+  same gap. Needs the server to be deployed.
+- Fixed: unreadable clock and battery on Profile; cut-off subtitle on Radar.

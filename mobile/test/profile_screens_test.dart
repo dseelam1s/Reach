@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -60,6 +61,8 @@ void main() {
       ..mutedKeys.addAll(['g_1', keyOf('Meera')]);
     await show(tester, ProfileScreen(messageService: phone));
 
+    // The clock and battery are dark on this light page.
+    expect(SystemChrome.latestStyle?.statusBarIconBrightness, Brightness.dark);
     expect(find.text('Aarav'), findsOneWidget);
     expect(find.text('#${Contact.shortIdFor(me)}'), findsOneWidget);
     expect(inRow('Muted chats', '2 chats muted'), findsOneWidget);

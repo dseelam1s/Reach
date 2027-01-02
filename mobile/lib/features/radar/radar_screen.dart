@@ -362,7 +362,7 @@ class _RadarScreenState extends State<RadarScreen>
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text('Radar'),
-            Text('People with Reach near you',
+            Text('People near you',
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
                     fontSize: 12,

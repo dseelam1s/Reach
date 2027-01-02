@@ -89,6 +89,9 @@ if a decision is needed.
   decision)
 - [x] Live server: photo, voice note and profile picture storage works, and
   deleting an account removes its files (tested live Jan 1, 2027)
+- [x] A phone that is connected hears at once about a message or tick sent over
+  the web route, as happens just after the other phone comes back online
+- [x] Profile: the clock and battery are readable; Radar's subtitle fits
 
 ## Next, in order
 
@@ -104,5 +107,9 @@ if a decision is needed.
   still reach the call plugin. Until then the test build stays on Xcode 26
 - [ ] **Waiting for phones** — send a photo and a voice note between two phones
   (the live server side is tested)
+- [ ] New chat: typing the ID of someone who isn't a contact ends in "No contacts
+  match". Offer to search everyone, as Radar's search does
+- [ ] A message carried to the server by someone else's phone should also reach a
+  connected receiver at once (`apps/relay`); now it waits for a reconnect
 - [ ] Real-phone test fixes: whatever the two-iPhone mesh test finds
   (Durgareddy will paste results)

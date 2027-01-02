@@ -6,6 +6,8 @@ import os
 import re
 import uuid
 
+from asgiref.sync import async_to_sync
+from channels.layers import get_channel_layer
 from django.conf import settings
 from django.core.files.storage import default_storage
 from rest_framework.response import Response
@@ -125,3 +127,15 @@ def identity_or_404(pubkey):
             {'detail': 'Register first.'},
             status=status.HTTP_404_NOT_FOUND,
         )
+
+
+def tell(pubkey, payload):
+    """Pass something on to a phone's open socket, if it has one.
+
+    Whatever it was about is already stored, so a failure here only means the
+    phone hears of it later."""
+    try:
+        async_to_sync(get_channel_layer().group_send)(
+            f'user_{pubkey}', {'type': 'signal.message', 'payload': payload})
+    except Exception:
+        logger.exception('Could not pass a %s on', payload.get('type'))
