@@ -41,5 +41,13 @@ real phone unless it says so.
   itself when the app is opened again.
 - Restoring a backup or making a new account is still possible from there, after
   a warning.
-- Tests: 202 app tests pass (53 queue, 149 other) together with the change above;
-  analyze 0 errors.
+- Tests: 203 app tests pass, together with the change above; analyze 0 errors.
+
+## iPhone start-up (scene lifecycle): waiting, with a safety net
+
+- Apple wants a new start-up structure from Xcode 27 on. It can't be compiled or
+  tried from this computer, and a mistake would mean the app doesn't open or
+  calls don't ring. So the start-up code is unchanged.
+- The test build now picks Xcode 26 when the build machine has moved on, and
+  warns if there is none. This step hasn't been run yet: it runs with the next
+  "iOS unsigned IPA" build. The plan for the real change is in `TASKS.md`.

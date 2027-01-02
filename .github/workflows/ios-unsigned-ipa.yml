@@ -22,6 +22,21 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # Apps built with Xcode 27 need Apple's scene lifecycle, which Reach
+      # doesn't have yet (see TASKS.md): without it they may not launch.
+      - name: Stay on Xcode 26
+        run: |
+          major() { xcodebuild -version | sed -n 's/^Xcode \([0-9]*\).*/\1/p'; }
+          if [ "$(major)" -ge 27 ]; then
+            xcode=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)
+            if [ -n "$xcode" ]; then
+              sudo xcode-select -s "$xcode"
+            else
+              echo "::warning::No Xcode 26 on this runner. The app may not launch: it needs the scene lifecycle first."
+            fi
+          fi
+          xcodebuild -version
+
       - name: Set up Flutter (stable)
         uses: subosito/flutter-action@v2
         with:

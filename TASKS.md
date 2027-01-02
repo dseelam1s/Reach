@@ -90,8 +90,12 @@ if a decision is needed.
   the relay provider, set `TURN_URLS`, `TURN_USERNAME` and `TURN_CREDENTIAL` on
   Render (see `backend/.env.example`), then delete `builtInIceServers` from
   `call_service.dart` and switch the old login off at the provider
-- [ ] iPhone: move AppDelegate to Apple's scene lifecycle before the build
-  machine switches to Xcode 27, where apps without it may not launch
+- [ ] **Waiting for a Mac or a test build** — iPhone: move AppDelegate to
+  Apple's scene lifecycle; apps built with Xcode 27 may not launch without it.
+  It changes how the app starts, so it can't be done blind. Plan: create and
+  run one `FlutterEngine` in AppDelegate, register the plugins on it, and let a
+  SceneDelegate show it; a call push that wakes the app in the background must
+  still reach the call plugin. Until then the test build stays on Xcode 26
 - [ ] **New look: match `design/wireframes.html`** (open it in a browser; 11
   screens). Layout, colours and states only: all logic stays. Where a
   wireframe shows something the app can't honestly do, keep the honest
