@@ -145,8 +145,7 @@ void main() {
       await show(tester);
       expect(find.text('Sana is nearby'), findsOneWidget);
       expect(find.textContaining('Troll'), findsNothing);
-      // There is no matching code yet, so none is promised.
-      expect(find.textContaining('code matches'), findsNothing);
+      expect(find.textContaining('match'), findsNothing); // not before a tap
     });
 
     testWidgets('with several near, it does not guess', (tester) async {

@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 import 'package:bitchat_messenger/core/theme.dart';
+import 'package:bitchat_messenger/core/widgets/chat_look.dart';
 import 'package:bitchat_messenger/core/widgets/look.dart';
 import 'package:bitchat_messenger/core/widgets/peer_avatar.dart';
 import 'package:bitchat_messenger/features/chat/services/message_service.dart';
@@ -11,8 +12,8 @@ import 'package:bitchat_messenger/features/contacts/models/contact.dart';
 import 'package:bitchat_messenger/features/contacts/services/clink_service.dart';
 
 /// The Clink — tap two phones together to swap contacts.
-/// Both people open this screen; a physical tap (accelerometer jolt on both
-/// sides + BLE packet) saves each other mutually. No QR, no IDs, no internet.
+/// Both people open this screen. A tap (felt by both phones) finds the other
+/// person, then both compare a code and save each other. No internet.
 class ClinkScreen extends StatefulWidget {
   final MessageService messageService;
   const ClinkScreen({super.key, required this.messageService});
@@ -31,8 +32,9 @@ class _ClinkScreenState extends State<ClinkScreen>
 
   ClinkMatch? _match;
   bool _flash = false;
-  int _undoLeft = 0;
-  Timer? _undoTimer;
+  ClinkPairing? _pairing;
+  bool _cancelling = false; // by me, so there is nothing to tell
+  StreamSubscription<ClinkPairing?>? _pairingSub;
 
   @override
   void initState() {
@@ -44,7 +46,10 @@ class _ClinkScreenState extends State<ClinkScreen>
     _pulse = AnimationController(
         vsync: this, duration: const Duration(milliseconds: 2400))
       ..repeat();
-    _matchSub = _clink.matches.listen(_onMatch);
+    _matchSub = _clink.matches.listen((m) {
+      if (mounted) setState(() => _match = m);
+    });
+    _pairingSub = _clink.pairings.listen(_onPairing);
     _clink.arm();
     // The screen must stay awake — people fumble phones into position and
     // a sleeping display kills the sensors mid-clink.
@@ -54,41 +59,37 @@ class _ClinkScreenState extends State<ClinkScreen>
   @override
   void dispose() {
     WakelockPlus.disable();
-    _undoTimer?.cancel();
     _matchSub?.cancel();
+    _pairingSub?.cancel();
     _clink.dispose();
     _pulse.dispose();
     super.dispose();
   }
 
-  void _onMatch(ClinkMatch m) {
+  void _onPairing(ClinkPairing? p) {
     if (!mounted) return;
+    final found = p != null && _pairing == null;
     setState(() {
-      _match = m;
-      _flash = true;
-      _undoLeft = 5;
+      _pairing = p;
+      if (found) _flash = true;
     });
-    Future.delayed(const Duration(milliseconds: 900), () {
-      if (mounted) setState(() => _flash = false);
-    });
-    _undoTimer?.cancel();
-    _undoTimer = Timer.periodic(const Duration(seconds: 1), (t) {
-      if (!mounted) return t.cancel();
-      setState(() => _undoLeft = _undoLeft > 0 ? _undoLeft - 1 : 0);
-      if (_undoLeft <= 0) t.cancel();
-    });
+    if (found) {
+      Future.delayed(const Duration(milliseconds: 900), () {
+        if (mounted) setState(() => _flash = false);
+      });
+    } else if (p == null && !_cancelling) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('That didn\'t connect. Tap the phones again.')));
+    }
   }
 
-  Future<void> _undo() async {
-    final m = _match;
-    if (m == null) return;
-    if (!m.wasAlreadyContact) await _clink.undo(m.pubkey);
-    _undoTimer?.cancel();
-    if (mounted) {
-      setState(() => _match = null);
-      ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Clink undone — contact removed')));
-    }
+  /// Back to waiting for a tap.
+  Future<void> _startOver() async {
+    _cancelling = true;
+    _clink.cancel();
+    await Future<void>.delayed(Duration.zero); // the stream has told us
+    _cancelling = false;
+    if (mounted) setState(() => _match = null);
   }
 
   @override
@@ -101,7 +102,12 @@ class _ClinkScreenState extends State<ClinkScreen>
         title: const Text('Clink'),
       ),
       body: Stack(children: [
-        if (_match == null) _waiting(isDark, myName) else _saved(isDark),
+        if (_match != null)
+          _saved(isDark)
+        else if (_pairing != null)
+          _compare(isDark, myName, _pairing!)
+        else
+          _waiting(isDark, myName),
         // The clink! flash
         IgnorePointer(
           child: AnimatedOpacity(
@@ -189,6 +195,81 @@ class _ClinkScreenState extends State<ClinkScreen>
       OutlinedButton(
         style: OutlinedButton.styleFrom(minimumSize: const Size(0, 52)),
         onPressed: () => Navigator.maybePop(context),
+        child: const Text('Not now'),
+      ),
+    ]);
+  }
+
+  /// Found by the tap: is it really them?
+  Widget _compare(bool isDark, String myName, ClinkPairing p) {
+    final muted = isDark ? AppColors.darkTextMuted : AppColors.textMuted;
+    final code = p.code;
+    return FillOrScroll(children: [
+      const SizedBox(height: 10),
+      const Text('Clink to connect',
+          textAlign: TextAlign.center,
+          style: TextStyle(
+              fontSize: 24, fontWeight: FontWeight.w800, letterSpacing: -0.6)),
+      const SizedBox(height: 8),
+      Text('Look at both phones: is it the same code?',
+          textAlign: TextAlign.center,
+          style: TextStyle(fontSize: 14, height: 1.5, color: muted)),
+      const SizedBox(height: 26),
+      _phones(
+        PeerAvatar(
+          name: myName,
+          picUrl: widget.messageService.profilePictureUrl,
+          size: 42,
+          bgColor: AppColors.primary,
+        ),
+        PeerAvatar(name: p.name, size: 42, bgColor: personColor(p.pubkey)),
+      ),
+      const SizedBox(height: 26),
+      PersonCard(
+        avatar: PeerAvatar(
+            name: p.name, size: 42, bgColor: personColor(p.pubkey)),
+        name: '${p.name} is nearby',
+        detail: 'Check this code matches their phone',
+      ),
+      CustomPaint(
+        foregroundPainter: DashedEdge(
+            BorderRadius.circular(16),
+            isDark ? const Color(0xFF4A6796) : const Color(0xFF9DB9DD)),
+        child: Container(
+          height: 72,
+          alignment: Alignment.center,
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          decoration: BoxDecoration(
+            color: isDark ? AppColors.darkCard : Colors.white,
+            borderRadius: BorderRadius.circular(16),
+          ),
+          child: code == null
+              ? const SizedBox.square(
+                  dimension: 24,
+                  child: CircularProgressIndicator(strokeWidth: 2.5))
+              : FittedBox(
+                  child: Text(
+                    '${code.substring(0, 3)} ${code.substring(3)}',
+                    semanticsLabel: code.split('').join(' '),
+                    style: const TextStyle(
+                        fontSize: 30,
+                        letterSpacing: 5,
+                        fontWeight: FontWeight.w900,
+                        fontFeatures: [FontFeature.tabularFigures()]),
+                  ),
+                ),
+        ),
+      ),
+      const Spacer(),
+      const SizedBox(height: 20),
+      FilledButton(
+        onPressed: code == null ? null : _clink.confirm,
+        child: const Text('Codes match — connect'),
+      ),
+      const SizedBox(height: 10),
+      OutlinedButton(
+        style: OutlinedButton.styleFrom(minimumSize: const Size(0, 52)),
+        onPressed: _startOver,
         child: const Text('Not now'),
       ),
     ]);
@@ -305,7 +386,7 @@ class _ClinkScreenState extends State<ClinkScreen>
       ]),
       const SizedBox(height: 12),
       const Center(
-          child: Pill('Their phone saves you too', tone: Tone.blue)),
+          child: Pill('They save you once they confirm too', tone: Tone.blue)),
       const Spacer(flex: 2),
       const SizedBox(height: 20),
       FilledButton(
@@ -315,18 +396,8 @@ class _ClinkScreenState extends State<ClinkScreen>
       const SizedBox(height: 10),
       OutlinedButton(
         style: OutlinedButton.styleFrom(minimumSize: const Size(0, 52)),
-        onPressed: () => setState(() => _match = null),
+        onPressed: _startOver,
         child: const Text('Clink someone else'),
-      ),
-      SizedBox(
-        height: 48,
-        child: _undoLeft > 0 && !m.wasAlreadyContact
-            ? TextButton(
-                onPressed: _undo,
-                child: Text('Undo · $_undoLeft',
-                    style: const TextStyle(fontWeight: FontWeight.w800)),
-              )
-            : null,
       ),
     ]);
   }

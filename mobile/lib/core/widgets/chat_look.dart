@@ -131,7 +131,7 @@ class ChatBubble extends StatelessWidget {
         ),
         child: waiting
             ? CustomPaint(
-                foregroundPainter: _DashedEdge(
+                foregroundPainter: DashedEdge(
                   shape,
                   isDark ? const Color(0xFF4A6A99) : const Color(0xFF9DB9DD),
                 ),
@@ -143,8 +143,8 @@ class ChatBubble extends StatelessWidget {
   }
 }
 
-class _DashedEdge extends CustomPainter {
-  const _DashedEdge(this.shape, this.color);
+class DashedEdge extends CustomPainter {
+  const DashedEdge(this.shape, this.color);
   final BorderRadius shape;
   final Color color;
 
@@ -164,7 +164,7 @@ class _DashedEdge extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_DashedEdge old) =>
+  bool shouldRepaint(DashedEdge old) =>
       old.color != color || old.shape != shape;
 }
 

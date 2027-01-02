@@ -213,3 +213,17 @@ Waiting for someone:
 5. **Mac or test build:** the iPhone start-up change for Xcode 27.
 
 Not merged to `main`: that waits for the phone test and approval.
+
+## Clink: tap, then compare a code
+
+- Decided by Durgareddy: keep the tap and add the code. This settles point 4 of
+  the summary above.
+- The tap finds the person as before. Both phones then show the same six digits,
+  and each phone saves the other once its owner taps "Codes match — connect".
+  Before, the tap saved the contact at once. The 5-second undo is gone: nothing
+  is saved until you confirm.
+- Someone nearby posing as the other person can't make both phones show the same
+  code, except by a one-in-a-million guess.
+- Tested with pretend phones, including lost messages and someone in between.
+  The real tap needs two phones, both with the new build: an old and a new build
+  don't find each other in Clink.

@@ -84,6 +84,9 @@ if a decision is needed.
   git now)
 - [x] New look: all 11 screens follow `design/wireframes.html`, in light and
   dark (differences and why: REPORT.md)
+- [x] Clink: the tap finds the person, then both phones show the same six-digit
+  code and each person confirms before the contact is saved (Durgareddy's
+  decision)
 
 ## Next, in order
 
@@ -105,9 +108,5 @@ if a decision is needed.
   run one `FlutterEngine` in AppDelegate, register the plugins on it, and let a
   SceneDelegate show it; a call push that wakes the app in the background must
   still reach the call plugin. Until then the test build stays on Xcode 26
-- [ ] **Waiting for Durgareddy's decision** — Clink: the wireframe shows a
-  six-digit code to compare on both phones before connecting. Today the tap
-  itself connects, with 5 seconds to undo. Add the code (safer, one more
-  step) or keep the tap (faster)?
 - [ ] Real-phone test fixes: whatever the two-iPhone mesh test finds
   (Durgareddy will paste results)
