@@ -320,3 +320,23 @@ realme C53 (Android 15) and Galaxy A16 5G (Android 16). **Both passed, no crash.
 - Still needed: `TURN_DOMAIN` on Render, `TURN_API_KEY` must be the Secret key,
   a deploy, and a real call between two different networks. The old login stays
   in the git history and in older builds: switch it off at the provider.
+
+## Lab phones, every pair (Jan 2, 2027)
+
+iPhone 16 Pro (iOS 18.3), iPhone SE 3 (iOS 18.4) and Galaxy A16 5G (Android 16) ran
+`tool/lab_main.dart` at the same time. First run of Reach on real iPhones.
+
+| Both directions | 16 Pro–SE 3 | 16 Pro–A16 | SE 3–A16 |
+|---|---|---|---|
+| Text, photo, voice note (internet) | pass | pass | pass |
+| Call rings and sound arrives | pass | pass | pass |
+| Bluetooth discovery, messages, campfire | not seen | not seen | not seen |
+
+- No crash of Reach on any of them.
+- Bluetooth was on and allowed, and the phones advertised and searched, but the
+  iPhone SE received no signal at all. We can't see where the lab keeps its phones,
+  so this doesn't show whether iPhone and Android find each other. That needs
+  phones in one room.
+- The calls ran before the relay change (`c48e065`) and don't confirm it.
+- Limit: 5 real phones a day, iPhone and Android together.
+- Also needed for push: a service account key for `reach-7caf9` on Render.
