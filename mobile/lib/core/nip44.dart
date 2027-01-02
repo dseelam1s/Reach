@@ -11,6 +11,11 @@ class Nip44 {
   final _hkdf = Hkdf(hmac: Hmac(Sha256()), outputLength: 32);
   final _random = Random.secure();
 
+  // The last one only. Working it out is slow, and setting up a call needs the
+  // same one dozens of times.
+  String? _keyFor;
+  List<int>? _key;
+
   /// Encrypt plaintext for a recipient using NIP-44 v2.
   ///
   /// [privateKeyHex] — sender's 32-byte hex private key
@@ -120,6 +125,9 @@ class Nip44 {
     String privateKeyHex,
     String publicKeyHex,
   ) async {
+    final pair = '$privateKeyHex:$publicKeyHex';
+    if (_keyFor == pair) return _key!;
+
     // Compute ECDH shared point using secp256k1
     final sharedPoint = _ecdhSharedSecret(
       _hexToBytes(privateKeyHex),
@@ -132,7 +140,9 @@ class Nip44 {
       nonce: utf8.encode('nip44-v2'),
     );
 
-    return derivedKey.extractBytes();
+    final key = await derivedKey.extractBytes();
+    _keyFor = pair;
+    return _key = key;
   }
 
   /// Pad plaintext following NIP-44 spec.

@@ -1,10 +1,12 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:uuid/uuid.dart';
 
 import 'package:bitchat_messenger/features/calls/models/call_log.dart';
+import 'package:bitchat_messenger/core/message_cipher.dart';
 import 'package:bitchat_messenger/core/nostr_service.dart';
 import 'package:bitchat_messenger/core/signaling_service.dart';
 
@@ -174,9 +176,73 @@ class CallService {
           _currentCall!.state == CallState.connected);
 
   /// Send a call signal via WebSocket signaling server.
-  Future<void> _sendSignal(String recipientPubkey, Map<String, dynamic> payload) async {
-    final withRecipient = {...payload, 'recipientPubkey': recipientPubkey};
-    _signalingService.send(withRecipient);
+  ///
+  /// What sets up the sound and picture is sealed for the other person. It
+  /// contains the fingerprint each phone checks the other by: a server that
+  /// could change it could sit in between and listen.
+  Future<void> _sendSignal(
+      String recipientPubkey, Map<String, dynamic> payload) {
+    // One after the other, or the sealing could mix up their order.
+    return _sending = _sending.then((_) async {
+      try {
+        final secret = {
+          for (final e in payload.entries)
+            if (_sealedFields.contains(e.key)) e.key: e.value
+        };
+        final open = {
+          for (final e in payload.entries)
+            if (!_sealedFields.contains(e.key)) e.key: e.value,
+          'recipientPubkey': recipientPubkey,
+        };
+        if (secret.isNotEmpty) {
+          open['sealed'] = await _cipher.seal(
+            privateKey: _myPrivateKey!,
+            recipient: recipientPubkey,
+            messageId: payload['callId'] as String,
+            type: payload['__type'] as String,
+            content: jsonEncode(secret),
+          );
+        }
+        _signalingService.send(open);
+      } catch (e) {
+        debugPrint('[CALL] could not send ${payload['__type']}: $e');
+      }
+    });
+  }
+
+  static const _sealedFields = {
+    'sdp', 'sdpType', 'candidate', 'sdpMid', 'sdpMLineIndex', 'attempt',
+  };
+  static const _sealedTypes = {
+    'call_offer', 'call_answer', 'call_ice', 'call_restart',
+  };
+  final _cipher = MessageCipher();
+  String? _myPrivateKey;
+  Future<void> _sending = Future.value();
+  Future<void> _receiving = Future.value();
+
+  /// Null if it isn't from the person it should be from, or was changed.
+  Future<Map<String, dynamic>?> _open(Map<String, dynamic> payload) async {
+    final type = (payload['__type'] ?? payload['type']) as String? ?? '';
+    final sender = payload['senderPubkey'] as String? ?? '';
+    final call = _currentCall;
+    if (type != 'call_offer' && call != null && sender != call.remotePubkey) {
+      return null;
+    }
+    if (!_sealedTypes.contains(type)) return payload;
+    final opened = await _cipher.open(
+      privateKey: _myPrivateKey!,
+      me: _myPubkey!,
+      sender: sender,
+      messageId: payload['callId'] as String,
+      data: payload['sealed'] as String,
+    );
+    if (opened.type != type) return null;
+    return {
+      for (final e in payload.entries)
+        if (!_sealedFields.contains(e.key)) e.key: e.value,
+      ...jsonDecode(opened.content) as Map<String, dynamic>,
+    };
   }
 
   /// Wired in main.dart to persist call logs to the database.
@@ -188,7 +254,11 @@ class CallService {
   Future<MediaStream> Function(Map<String, dynamic>) getMedia =
       (wanted) => navigator.mediaDevices.getUserMedia(wanted);
 
-  void setMyPubkey(String pubkey) => _myPubkey = pubkey;
+  void setMyKeys({required String publicKey, required String privateKey}) {
+    _myPubkey = publicKey;
+    _myPrivateKey = privateKey;
+  }
+
   void setMyName(String? name) => _myName = name;
 
   // ── Outgoing call ────────────────────────────────────────────────────────
@@ -430,7 +500,18 @@ class CallService {
   // ── Handle signals from remote ───────────────────────────────────────────
 
   /// Everything about calls that arrives from the server.
-  void handleSignal(Map<String, dynamic> payload) {
+  Future<void> handleSignal(Map<String, dynamic> payload) {
+    return _receiving = _receiving.then((_) async {
+      try {
+        final opened = await _open(payload);
+        if (opened != null) _handleOpened(opened);
+      } catch (e) {
+        debugPrint('[CALL] ignored a call message: $e');
+      }
+    });
+  }
+
+  void _handleOpened(Map<String, dynamic> payload) {
     final type = (payload['__type'] ?? payload['type']) as String? ?? '';
     final callId = payload['callId'] as String? ?? '';
     final sdp = payload['sdp'] as String? ?? '';

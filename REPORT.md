@@ -143,3 +143,14 @@ real phone unless it says so.
 - Tested with two pretend phones in one test (drop, change of network, gone for
   good, hanging up meanwhile). Whether the sound really comes back needs two
   real phones. Both need the new build.
+
+## Calls are end-to-end encrypted against the server too
+
+- The sound was always encrypted, but the setup of a call went through the
+  server readable. A dishonest server could have placed itself in between. The
+  setup is now sealed for the other person like a message, and anything changed,
+  unsealed or from someone else is ignored. The server still sees who calls
+  whom, and when.
+- So the call screen may now say "End-to-end encrypted", as in the wireframe.
+- Both phones need the new build: a call between an old and a new build rings
+  out without connecting.

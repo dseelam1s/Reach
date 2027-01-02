@@ -523,8 +523,10 @@ class _AppInitializerState extends State<AppInitializer>
         nostrService: nostrService,
         signalingService: signalingService,
       );
-      if (keyManager.publicKey != null) {
-        callService.setMyPubkey(keyManager.publicKey!);
+      if (keyManager.hasKeys) {
+        callService.setMyKeys(
+            publicKey: keyManager.publicKey!,
+            privateKey: keyManager.privateKey!);
       }
       callService.setMyName(keyManager.username);
       messageService.onUsernameChanged = callService.setMyName;

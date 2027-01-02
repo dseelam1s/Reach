@@ -1,6 +1,9 @@
+import 'dart:convert';
+
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
+import 'package:nostr_tools/nostr_tools.dart' show KeyApi;
 
 import 'package:bitchat_messenger/core/nostr_service.dart';
 import 'package:bitchat_messenger/core/signaling_service.dart';
@@ -18,13 +21,18 @@ class _Socket implements SignalingService {
   final String from;
   late CallService other;
   final sent = <String>[];
+  final payloads = <Map<String, dynamic>>[];
+
+  /// A server that changes what it passes on.
+  Map<String, dynamic> Function(Map<String, dynamic>) server = (p) => p;
   @override
   bool isConnected = true;
   @override
   bool send(Map<String, dynamic> payload) {
     if (!isConnected) return false;
     sent.add(payload['__type'] as String);
-    other.handleSignal({...payload, 'senderPubkey': from});
+    payloads.add(payload);
+    other.handleSignal(server({...payload, 'senderPubkey': from}));
     return true;
   }
 
@@ -46,6 +54,10 @@ class _Stream implements MediaStream {
 class _Connection implements RTCPeerConnection {
   final offers = <Map<String, dynamic>>[];
   final remote = <String>[];
+  final candidates = <String?>[];
+  @override
+  Future<void> addCandidate(RTCIceCandidate c) async =>
+      candidates.add(c.candidate);
   @override
   Function(RTCPeerConnectionState)? onConnectionState;
   @override
@@ -78,14 +90,16 @@ class _Connection implements RTCPeerConnection {
 }
 
 class _Phone {
-  _Phone(String name) : key = keyOf(name) {
+  _Phone() {
     calls = CallService(nostrService: NostrService(), signalingService: socket)
+      ..setMyKeys(publicKey: key, privateKey: _private)
       ..newConnection = ((_) async => connection = _Connection())
       ..getMedia = ((_) async => _Stream())
       ..onCallLogged = logs.add
       ..callStateStream.listen((s) => seen = s);
   }
-  final String key;
+  final _private = KeyApi().generatePrivateKey();
+  late final key = KeyApi().getPublicKey(_private);
   late final socket = _Socket(key);
   late final CallService calls;
   final logs = <CallLog>[];
@@ -98,8 +112,8 @@ void main() {
 
   /// Asha calls Ravi, Ravi answers, and they are talking.
   void inACall(void Function(FakeAsync time) body) => fakeAsync((time) {
-        asha = _Phone('Asha');
-        ravi = _Phone('Ravi');
+        asha = _Phone();
+        ravi = _Phone();
         asha.socket.other = ravi.calls;
         ravi.socket.other = asha.calls;
         asha.calls.startCall(ravi.key, remoteName: 'Ravi');
@@ -113,6 +127,62 @@ void main() {
         body(time);
         time.elapse(const Duration(minutes: 2));
       });
+
+  test('the server sees who calls whom, but not how to listen in', () {
+    inACall((time) {
+      asha.connection.onIceCandidate!(RTCIceCandidate('my-address', '0', 0));
+      time.elapse(const Duration(seconds: 1));
+      final seen = jsonEncode([...asha.socket.payloads, ...ravi.socket.payloads]);
+      expect(seen, contains('call_offer'));
+      expect(seen, contains('call_answer'));
+      expect(seen, contains('call_ice'));
+      expect(seen, isNot(contains('offer1')));
+      expect(seen, isNot(contains('my-address')));
+      expect(ravi.connection.candidates, ['my-address']);
+    });
+  });
+
+  test('a changed, exchanged or open call setup is ignored', () {
+    final stranger = _Phone();
+    final changes = <String, Map<String, dynamic> Function(Map<String, dynamic>)>{
+      'changed': (p) => {
+            ...p,
+            'sealed': '${p['sealed']}'.replaceRange(60, 64, 'AAAA')
+          },
+      'not sealed': (p) => {...p, 'sdp': 'x', 'sdpType': 'offer'}
+        ..remove('sealed'),
+      'other call': (p) => {...p, 'callId': 'another'},
+      'other kind': (p) => {...p, '__type': 'call_answer'},
+      'other sender': (p) => {...p, 'senderPubkey': stranger.key},
+    };
+    for (final MapEntry(key: what, value: change) in changes.entries) {
+      fakeAsync((time) {
+        asha = _Phone();
+        ravi = _Phone();
+        asha.socket
+          ..other = ravi.calls
+          ..server = change;
+        ravi.socket.other = asha.calls;
+        asha.calls.startCall(ravi.key);
+        time.elapse(const Duration(seconds: 1));
+        expect(ravi.calls.currentCall, isNull, reason: what);
+        time.elapse(const Duration(minutes: 2));
+      });
+    }
+  });
+
+  test('nobody else can end a call', () {
+    inACall((time) {
+      final id = asha.calls.currentCall!.callId;
+      asha.calls.handleSignal({
+        '__type': 'call_ended',
+        'callId': id,
+        'senderPubkey': keyOf('Troll'),
+      });
+      time.elapse(const Duration(seconds: 2));
+      expect(asha.calls.currentCall?.state, CallState.connected);
+    });
+  });
 
   test('a short drop does not end the call', () {
     inACall((time) {

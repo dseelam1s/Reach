@@ -129,10 +129,8 @@ class CallPill extends StatelessWidget {
           children: [
             Icon(Icons.lock_outline, size: 13, color: Colors.white),
             SizedBox(width: 5),
-            // Not "end-to-end": the call setup still passes through the
-            // server unsealed.
             Flexible(
-              child: Text('Encrypted call',
+              child: Text('End-to-end encrypted',
                   style: TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.w700,

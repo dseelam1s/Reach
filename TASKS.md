@@ -78,6 +78,8 @@ if a decision is needed.
 - [x] Calls survive a short connection drop: "Reconnecting…" for up to 30
   seconds, also after changing from Wi-Fi to mobile data, and the app says why
   a call ended
+- [x] The call setup is sealed between the two phones, so the server can't
+  listen in; the call screen now says "End-to-end encrypted"
 
 ## Next, in order
 
@@ -116,9 +118,6 @@ if a decision is needed.
   - [x] Calls: incoming, voice and video
   - [ ] Profile and settings, blocked people
   - [ ] Onboarding
-- [ ] Calls: the call setup passes through the server unsealed, so the server
-  could in theory listen in. Seal it with the other person's key, as messages
-  are; only then may the call screen say "End-to-end encrypted".
 - [ ] Builds can change by themselves: `mobile/pubspec.lock` is not in git, so
   each build may pick newer packages, and the iOS build cache can't tell when
   something changed.
