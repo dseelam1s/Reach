@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:bitchat_messenger/core/database_service.dart';
 import 'package:bitchat_messenger/core/peer_settings_service.dart';
+import 'package:bitchat_messenger/core/widgets/look.dart';
 import 'package:bitchat_messenger/features/chat/models/message.dart';
 import 'package:bitchat_messenger/features/chat/screens/chat_screen.dart';
 import 'package:bitchat_messenger/features/chat/services/message_service.dart';
@@ -105,7 +106,10 @@ void main() {
     ));
     await tester.pump();
     expect(find.text('Online'), findsNothing); // we can't know that
-    expect(find.text('Sending…'), findsOneWidget);
+    Finder ticks(String status) => find.byWidgetPredicate(
+        (w) => w is MessageTicks && w.status == status);
+    expect(ticks('pending'), findsOneWidget);
+    expect(find.text('Waiting to send'), findsNothing); // it is on its way
 
     service.hasInternet = false;
     service.internet.add(false);
@@ -113,14 +117,16 @@ void main() {
     await tester.pump();
     expect(find.text('Waiting for network…'), findsOneWidget);
     expect(find.text('Waiting to send'), findsOneWidget);
-    expect(find.textContaining('wait until'), findsOneWidget);
+    expect(find.textContaining('messages wait here'), findsOneWidget);
+    expect(find.text('Queued messages send automatically'), findsOneWidget);
 
     service.nearbyUsers = {peer};
     service.internet.add(false);
     await tester.pump();
     await tester.pump();
-    expect(find.textContaining('IN RANGE'), findsOneWidget);
-    expect(find.textContaining('go over Bluetooth'), findsOneWidget);
+    expect(find.text('Bluetooth nearby · no internet'), findsOneWidget);
+    expect(find.textContaining('sending by Bluetooth'), findsOneWidget);
+    expect(find.text('Waiting to send'), findsNothing);
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(seconds: 1));
   });

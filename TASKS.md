@@ -105,8 +105,8 @@ if a decision is needed.
   Each step: tests, analyze, push, then compare with phone screenshots.
   - [x] Colours, blue top bars, and the Chats / Radar / Campfire / Profile tabs
   - [x] Chats list
-  - [ ] One-to-one chat, online and offline (banner, waiting bubbles)
-  - [ ] Group chat ("Delivered to 4 of 6" only if the server really counts it)
+  - [x] One-to-one chat, online and offline (banner, waiting bubbles)
+  - [x] Group chat ("Delivered to 4 of 6" only if the server really counts it)
   - [ ] Radar
   - [ ] Clink (the matching code needs new logic: ask first)
   - [ ] Campfire room

@@ -70,3 +70,26 @@ real phone unless it says so.
 - Moved into the menu: new group, calls, my status. The status row shows once
   you or a contact has a status. The "in range now" row is gone: that is Radar.
 - Not shown: a green "online" dot. Reach doesn't know who is online.
+
+## New look 2: one-to-one chat, online and offline
+
+- Dotted ground, light-blue and white bubbles, time and ticks on every message,
+  day labels, "End-to-end encrypted", replies that name who they answer, counted
+  reactions, one round button that records or sends.
+- Offline: amber banner saying what happens, dashed bubbles "Waiting to send",
+  "Queued messages send automatically", "via Bluetooth" on messages that really
+  went that way. A voice note says "Waiting for internet": it can't go by
+  Bluetooth.
+- The phone and camera buttons now start the call directly; before, both opened
+  the same menu.
+- Fixed on the way: "Copy" on a photo copied its secret link and key.
+- Not shown: "online" in the title. Reach doesn't know it. No call button while
+  offline, because calls need internet.
+
+## New look 3: group chat
+
+- Same bubbles, names in each person's own colour, day labels, one tick once the
+  server has it.
+- Not shown: "Delivered to 4 of 6", "4 online" and a call button. The server
+  counts neither, and there are no group calls. Replies in groups don't exist
+  yet either.

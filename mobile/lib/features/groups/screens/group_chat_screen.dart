@@ -3,16 +3,16 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:path_provider/path_provider.dart';
-import 'package:record/record.dart';
-import 'package:bitchat_messenger/core/labels.dart';
 import 'package:bitchat_messenger/core/message_notifier.dart';
 import 'package:bitchat_messenger/core/peer_settings_service.dart';
 import 'package:bitchat_messenger/core/server_service.dart';
 import 'package:bitchat_messenger/core/theme.dart';
 import 'package:bitchat_messenger/core/widgets/permission_ui.dart';
 import 'package:bitchat_messenger/core/database_service.dart';
+import 'package:bitchat_messenger/core/widgets/chat_look.dart';
 import 'package:bitchat_messenger/core/widgets/chat_photo.dart';
+import 'package:bitchat_messenger/core/widgets/look.dart';
+import 'package:bitchat_messenger/core/widgets/peer_avatar.dart';
 import 'package:bitchat_messenger/core/widgets/voice_player.dart';
 import 'package:bitchat_messenger/features/chat/models/message.dart';
 import 'package:bitchat_messenger/features/contacts/models/contact.dart';
@@ -51,24 +51,13 @@ class GroupChatScreen extends StatefulWidget {
 class _GroupChatScreenState extends State<GroupChatScreen> {
   final _textController = TextEditingController();
   final _scrollController = ScrollController();
-  final _recorder = AudioRecorder();
   Map<String, dynamic>? _group;
   List<Message> _messages = [];
   static const _pageSize = 50;
   int _limit = _pageSize; // grows as older messages are opened
   StreamSubscription? _sub;
   late final AppLifecycleListener _lifecycle;
-  bool _isRecording = false;
-  int _recordSecs = 0;
-  Timer? _recordTimer;
   List<Map<String, dynamic>>? _serverMembers;
-
-  // Stable colour per senderLabel so 'Member 3' keeps one colour.
-  static const _palette = [
-    Color(0xFF3D5AFE), Color(0xFF00A8B5), Color(0xFF7C4DFF),
-    Color(0xFF0091EA), Color(0xFF2E9E5B), Color(0xFFD81B60),
-    Color(0xFF5C74FF), Color(0xFF00B8D4), Color(0xFFFF8F00),
-  ];
 
   @override
   void initState() {
@@ -113,8 +102,6 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
     GroupChatScreen._open.remove(this);
     _lifecycle.dispose();
     _sub?.cancel();
-    _recordTimer?.cancel();
-    _recorder.dispose();
     _textController.dispose();
     _scrollController.dispose();
     super.dispose();
@@ -134,32 +121,9 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
         .sendGroupImage(widget.groupId, File(picked.path));
   }
 
-  Future<void> _startRecording() async {
-    if (!await ensureMicrophone(context) || !mounted) return;
-    final dir = await getTemporaryDirectory();
-    final path =
-        '${dir.path}/grec_${DateTime.now().millisecondsSinceEpoch}.m4a';
-    await _recorder.start(const RecordConfig(encoder: AudioEncoder.aacLc),
-        path: path);
-    _recordTimer?.cancel();
-    setState(() {
-      _isRecording = true;
-      _recordSecs = 0;
-    });
-    _recordTimer = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (mounted) setState(() => _recordSecs++);
-    });
-  }
-
-  Future<void> _stopRecording({required bool send}) async {
-    _recordTimer?.cancel();
-    final path = await _recorder.stop();
-    final secs = _recordSecs;
-    if (mounted) setState(() => _isRecording = false);
-    if (!send || path == null || secs < 1) return;
-    if (mounted) _scrollToNewest();
-    await widget.groupService
-        .sendGroupVoice(widget.groupId, File(path), secs);
+  Future<void> _sendVoice(File recording, int seconds) async {
+    _scrollToNewest();
+    await widget.groupService.sendGroupVoice(widget.groupId, recording, seconds);
   }
 
   /// Being in the room means you've seen it: clears the unread badge and the
@@ -194,14 +158,6 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
     widget.groupService.sendGroupMessage(widget.groupId, text);
   }
 
-  Color _colorFor(String label) {
-    var h = 0;
-    for (final u in label.codeUnits) {
-      h = (h * 31 + u) & 0x7fffffff;
-    }
-    return _palette[h % _palette.length];
-  }
-
   Future<void> _showGroupInfo() async {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final g = _group;
@@ -229,11 +185,10 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(children: [
-              CircleAvatar(
-                radius: 22,
-                backgroundColor: AppColors.primary,
-                child: const Icon(Icons.groups, color: Colors.white, size: 24),
-              ),
+              PeerAvatar(
+                  name: g['name'] as String? ?? 'Group',
+                  size: 44,
+                  bgColor: personColor(widget.groupId)),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(
@@ -254,12 +209,12 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
             const SizedBox(height: 14),
             if (blind)
               _infoTag(
-                  '🕶️',
+                  Icons.visibility_off_outlined,
                   isAdmin
                       ? 'Blind group — only you see the members'
                       : 'Blind group — members appear as “Member N”'),
             if (announcement)
-              _infoTag('📣',
+              _infoTag(Icons.campaign_outlined,
                   isAdmin
                       ? 'Announcement group — only you can send'
                       : 'Announcement group — only the admin can send'),
@@ -285,7 +240,7 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
                         child: Row(children: [
                           CircleAvatar(
                             radius: 15,
-                            backgroundColor: _colorFor(
+                            backgroundColor: personColor(
                                 m['pubkey'] as String? ?? ''),
                             child: Text(
                               ((m['alias_n'] as num?)?.toInt() ?? 0) == 0
@@ -319,31 +274,15 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
                 ),
               ),
             ] else if (blind && !isAdmin)
-              _infoTag('🔒', 'The member list is hidden in blind groups'),
+              _infoTag(Icons.lock_outline, 'The member list is hidden in blind groups'),
           ],
         ),
       ),
     );
   }
 
-  Widget _infoTag(String emoji, String text) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 6),
-      child: Container(
-        width: double.infinity,
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-        decoration: BoxDecoration(
-          color: AppColors.coral.withAlpha(20),
-          borderRadius: BorderRadius.circular(10),
-        ),
-        child: Text('$emoji  $text',
-            style: const TextStyle(
-                fontSize: 12.5,
-                fontWeight: FontWeight.w600,
-                color: AppColors.coral)),
-      ),
-    );
-  }
+  Widget _infoTag(IconData icon, String text) => NoticeBanner(
+      icon: icon, text: text, margin: const EdgeInsets.only(bottom: 6));
 
   @override
   Widget build(BuildContext context) {
@@ -362,11 +301,8 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
           onTap: _showGroupInfo,
           child: Row(
             children: [
-              CircleAvatar(
-                radius: 18,
-                backgroundColor: Colors.white24,
-                child: const Icon(Icons.groups, color: Colors.white, size: 20),
-              ),
+              PeerAvatar(
+                  name: name, size: 36, bgColor: personColor(widget.groupId)),
               const SizedBox(width: 10),
               Expanded(
                 child: Column(
@@ -419,20 +355,15 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
           ),
         ],
       ),
-      body: Column(
+      body: ChatGround(
+        child: Column(
         children: [
           if (blind)
-            Container(
-              width: double.infinity,
-              color: AppColors.coral.withAlpha(20),
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-              child: Text(
-                isAdmin
-                    ? '🕶️ Blind group — members can\'t see each other, only you can'
-                    : '🕶️ Blind group — members appear as “Member N”',
-                style: const TextStyle(fontSize: 11.5, color: AppColors.coral),
-                textAlign: TextAlign.center,
-              ),
+            NoticeBanner(
+              icon: Icons.visibility_off_outlined,
+              text: isAdmin
+                  ? 'Blind group — members can\'t see each other, only you can'
+                  : 'Blind group — members appear as “Member N”',
             ),
           Expanded(
             child: _messages.isEmpty
@@ -444,271 +375,119 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
                     reverse: true, // newest stays above the keyboard
                     padding: const EdgeInsets.fromLTRB(12, 12, 12, 8),
                     itemCount: _messages.length,
-                    itemBuilder: (_, i) => _bubble(
-                        _messages[_messages.length - 1 - i], isDark),
+                    itemBuilder: (_, i) {
+                      final at = _messages.length - 1 - i;
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          if (DayPill.between(
+                              at == 0 ? null : _messages[at - 1],
+                              _messages[at]))
+                            DayPill(_messages[at].timestamp),
+                          _bubble(_messages[at], isDark),
+                        ],
+                      );
+                    },
                   ),
           ),
           if (announcementOnly)
             // Announcement group: members read but can't reply.
-            Container(
-              width: double.infinity,
-              color: isDark ? AppColors.darkSurface : Colors.white,
-              padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
-              child: SafeArea(
-                top: false,
-                child: Text(
-                  '📣 Only the admin can send messages in this group',
-                  style: TextStyle(fontSize: 13, color: AppColors.textMuted),
-                  textAlign: TextAlign.center,
-                ),
+            const SafeArea(
+              top: false,
+              child: Padding(
+                padding: EdgeInsets.fromLTRB(16, 6, 16, 12),
+                child: ChatRemark('Only the admin can send messages here',
+                    icon: Icons.campaign_outlined),
               ),
             )
           else
-            Container(
-              color: isDark ? AppColors.darkSurface : Colors.white,
-              padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
-              child: SafeArea(
-                top: false,
-                child: _isRecording
-                    ? Row(children: [
-                        const SizedBox(width: 6),
-                        Container(
-                          width: 10,
-                          height: 10,
-                          decoration: const BoxDecoration(
-                              color: AppColors.coral, shape: BoxShape.circle),
-                        ),
-                        const SizedBox(width: 10),
-                        Text(
-                          'Recording  ${_recordSecs ~/ 60}:${(_recordSecs % 60).toString().padLeft(2, '0')}',
-                          style: const TextStyle(fontWeight: FontWeight.w700),
-                        ),
-                        const Spacer(),
-                        IconButton(
-                          icon: const Icon(Icons.delete_outline,
-                              color: AppColors.coral),
-                          onPressed: () => _stopRecording(send: false),
-                        ),
-                        GestureDetector(
-                          onTap: () => _stopRecording(send: true),
-                          child: Container(
-                            width: 44,
-                            height: 44,
-                            decoration: const BoxDecoration(
-                                color: AppColors.primary,
-                                shape: BoxShape.circle),
-                            child: const Icon(Icons.send_rounded,
-                                color: Colors.white, size: 22),
-                          ),
-                        ),
-                      ])
-                    : Row(
-                        children: [
-                          IconButton(
-                            onPressed: _pickAndSendImage,
-                            tooltip: 'Send a photo',
-                            icon: Icon(Icons.add_photo_alternate_outlined,
-                                color: isDark
-                                    ? AppColors.darkTextMuted
-                                    : AppColors.textMuted),
-                          ),
-                          Expanded(
-                            child: Container(
-                              constraints:
-                                  const BoxConstraints(minHeight: 46),
-                              decoration: BoxDecoration(
-                                color: isDark
-                                    ? AppColors.darkInputBg
-                                    : AppColors.inputBg,
-                                borderRadius: BorderRadius.circular(999),
-                                border: Border.all(
-                                  color: isDark
-                                      ? AppColors.darkDivider
-                                      : AppColors.divider,
-                                  width: 1,
-                                ),
-                              ),
-                              child: TextField(
-                                controller: _textController,
-                                minLines: 1,
-                                maxLines: 5,
-                                decoration: const InputDecoration(
-                                  hintText: 'Message',
-                                  border: InputBorder.none,
-                                  // Theme sets filled:true with its own 16px
-                                  // radius, which paints a rectangle inside
-                                  // the pill container. Opt out.
-                                  filled: false,
-                                  contentPadding: EdgeInsets.symmetric(
-                                      horizontal: 16, vertical: 11),
-                                ),
-                                onSubmitted: (_) => _send(),
-                              ),
-                            ),
-                          ),
-                          IconButton(
-                            onPressed: _startRecording,
-                            tooltip: 'Record a voice note',
-                            icon: Icon(Icons.mic_none,
-                                color: isDark
-                                    ? AppColors.darkTextMuted
-                                    : AppColors.textMuted),
-                          ),
-                          GestureDetector(
-                            onTap: _send,
-                            child: Container(
-                              width: 46,
-                              height: 46,
-                              decoration: BoxDecoration(
-                                gradient: AppDepth.cobalt,
-                                shape: BoxShape.circle,
-                                boxShadow: AppDepth.lift(AppColors.primary),
-                              ),
-                              child: const Icon(Icons.send_rounded,
-                                  color: Colors.white, size: 22),
-                            ),
-                          ),
-                        ],
-                ),
-              ),
+            MessageComposer(
+              controller: _textController,
+              onSend: _send,
+              onPhoto: _pickAndSendImage,
+              onVoice: _sendVoice,
             ),
         ],
+        ),
       ),
     );
   }
 
   Widget _bubble(Message m, bool isDark) {
     final isMe = m.senderPubkey == widget.myPubkey;
-    final label = isMe ? 'You' : (m.senderLabel ?? 'Member');
-    final labelColor = _colorFor(label);
-    final dt = DateTime.fromMillisecondsSinceEpoch(m.timestamp * 1000);
-    final time = clockLabel(context, dt);
+    final label = m.senderLabel ?? 'Member';
+    final waiting =
+        isMe && m.status == 'pending' && !widget.groupService.isConnected;
+    final isPhoto = m.type == 'image';
 
     return Padding(
-      padding: EdgeInsets.only(
-          bottom: 8, left: isMe ? 60 : 0, right: isMe ? 0 : 60),
+      padding: const EdgeInsets.only(bottom: 8),
       child: Column(
         crossAxisAlignment:
             isMe ? CrossAxisAlignment.end : CrossAxisAlignment.start,
         children: [
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
-            decoration: BoxDecoration(
-              // Match the DM bubble language: gradient + coloured lift out,
-              // airy outline in.
-              color: isMe ? null : (isDark ? AppColors.darkCard : Colors.white),
-              gradient: isMe
-                  ? LinearGradient(
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                      colors: isDark
-                          ? const [Color(0xFF4A5CE0), Color(0xFF3444C4)]
-                          : const [Color(0xFF4B63FF), AppColors.primary],
-                    )
-                  : null,
-              boxShadow: isMe
-                  ? AppDepth.soft(AppColors.primary,
-                      opacity: isDark ? 0.30 : 0.22)
-                  : null,
-              border: isMe
-                  ? null
-                  : Border.all(
-                      color: isDark
-                          ? const Color(0xFF3A4386)
-                          : const Color(0xFFC9D2F5),
-                      width: 1.5),
-              borderRadius: BorderRadius.only(
-                topLeft: Radius.circular(isMe ? 22 : 6),
-                topRight: Radius.circular(isMe ? 6 : 22),
-                bottomLeft: const Radius.circular(22),
-                bottomRight: const Radius.circular(22),
-              ),
+          ChatBubble(
+            isMe: isMe,
+            isPhoto: isPhoto,
+            waiting: waiting,
+            footer: BubbleFooter(
+              timestamp: m.timestamp,
+              // "Sent" is all the server tells us about a group.
+              status: isMe ? m.status : null,
+              waitingFor: waiting ? 'Waiting to send' : null,
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
                 if (!isMe)
-                  Text(label,
-                      style: TextStyle(
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w700,
-                          color: labelColor)),
-                if (!isMe) const SizedBox(height: 2),
-                if (m.type == 'image')
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(10),
-                    child: ChatPhoto(source: m.content, width: 210),
-                  )
-                else if (m.type == 'voice_note')
-                  VoicePlayer(
-                    source: m.content,
-                    secsLabel: m.replySnippet ?? '0',
-                    light: isMe,
-                    timeLabel: time,
-                  )
-                else
-                  Text(m.content,
+                  Padding(
+                    padding: EdgeInsets.fromLTRB(
+                        isPhoto ? 6 : 0, 0, 0, isPhoto ? 5 : 2),
+                    child: Text(label,
+                        style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w800,
+                            color: personTextColor(
+                                // In a blind group the label is all we know.
+                                _group?['membersVisible'] == 0
+                                    ? label
+                                    : m.senderPubkey,
+                                isDark: isDark))),
+                  ),
+                switch (m.type) {
+                  'image' => ClipRRect(
+                      borderRadius: BorderRadius.circular(12),
+                      child: ChatPhoto(source: m.content, width: 240),
+                    ),
+                  'voice_note' => VoicePlayer(
+                      source: m.content, secsLabel: m.replySnippet ?? '0'),
+                  _ => Text(m.content,
                       style: TextStyle(
                           fontSize: 15,
-                          height: 1.35,
-                          color: isMe
-                              ? Colors.white
-                              : (isDark
-                                  ? AppColors.darkTextPrimary
-                                  : AppColors.textPrimary))),
-                if (m.type != 'voice_note') ...[
-                  const SizedBox(height: 2),
-                  Text(time,
-                      style: TextStyle(
-                          fontSize: 10,
-                          color: isMe
-                              ? Colors.white.withAlpha(165)
-                              : AppColors.textMuted)),
-                ],
+                          height: 1.38,
+                          color: isDark
+                              ? AppColors.darkTextPrimary
+                              : AppColors.textPrimary)),
+                },
               ],
             ),
           ),
-          if (isMe) _status(m),
+          if (isMe && m.status == 'failed')
+            GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () => widget.groupService.retryMessage(m.id),
+              child: const Padding(
+                padding: EdgeInsets.fromLTRB(16, 6, 0, 10),
+                child: Text('Not sent · Tap to retry',
+                    style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.error)),
+              ),
+            ),
         ],
       ),
-    );
-  }
-
-  /// Like one-to-one chats: a word under the newest message I sent, and under
-  /// any that hasn't gone out.
-  Widget _status(Message m) {
-    if (m.status == 'failed') {
-      return GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: () => widget.groupService.retryMessage(m.id),
-        child: const Padding(
-          padding: EdgeInsets.fromLTRB(16, 6, 0, 10),
-          child: Text('Not sent · Tap to retry',
-              style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                  color: AppColors.error)),
-        ),
-      );
-    }
-    final String label;
-    if (m.status == 'pending') {
-      label =
-          widget.groupService.isConnected ? 'Sending…' : 'Waiting to send';
-    } else if (m.id ==
-        _messages.lastWhere((x) => x.senderPubkey == widget.myPubkey).id) {
-      label = 'Sent';
-    } else {
-      return const SizedBox.shrink();
-    }
-    return Padding(
-      padding: const EdgeInsets.only(top: 2),
-      child: Text(label,
-          style: const TextStyle(
-              fontSize: 10.5,
-              fontWeight: FontWeight.w500,
-              color: AppColors.textMuted)),
     );
   }
 }

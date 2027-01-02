@@ -30,10 +30,30 @@ Color personTextColor(String id, {required bool isDark}) {
 /// What a pill or banner is about: blue for Bluetooth and information, green
 /// for done, amber for waiting and warnings, grey for remarks.
 enum Tone {
-  blue(Color(0xFFDBEAFE), Color(0xFF0A4FC0), Color(0xFF12305E), Color(0xFFBFDBFE)),
-  green(Color(0xFFDCFCE7), Color(0xFF166534), Color(0xFF052E16), Color(0xFFBBF7D0)),
-  amber(Color(0xFFFEF3C7), Color(0xFF7C4A03), Color(0xFF451A03), Color(0xFFFDE68A)),
-  grey(Color(0xFFE5EAF2), Color(0xFF52637A), Color(0xFF1B3158), Color(0xFFBCCBE2));
+  blue(
+    Color(0xFFDBEAFE),
+    Color(0xFF0A4FC0),
+    Color(0xFF12305E),
+    Color(0xFFBFDBFE),
+  ),
+  green(
+    Color(0xFFDCFCE7),
+    Color(0xFF166534),
+    Color(0xFF052E16),
+    Color(0xFFBBF7D0),
+  ),
+  amber(
+    Color(0xFFFEF3C7),
+    Color(0xFF7C4A03),
+    Color(0xFF451A03),
+    Color(0xFFFDE68A),
+  ),
+  grey(
+    Color(0xFFE5EAF2),
+    Color(0xFF52637A),
+    Color(0xFF1B3158),
+    Color(0xFFBCCBE2),
+  );
 
   const Tone(this._ground, this._text, this._darkGround, this._darkText);
   final Color _ground, _text, _darkGround, _darkText;
@@ -73,10 +93,11 @@ class Pill extends StatelessWidget {
               text,
               textAlign: TextAlign.center,
               style: TextStyle(
-                  fontSize: 11,
-                  height: 1.25,
-                  fontWeight: FontWeight.w700,
-                  color: color),
+                fontSize: 11,
+                height: 1.25,
+                fontWeight: FontWeight.w700,
+                color: color,
+              ),
             ),
           ),
         ],
@@ -104,17 +125,17 @@ class MessageTicks extends StatelessWidget {
         final (icon, color, label) = switch (status) {
           'sent' => (Icons.done, grey, 'Sent'),
           'read' when receipts => (
-              Icons.done_all,
-              isDark ? const Color(0xFF60A5FA) : AppColors.primary,
-              'Read'
-            ),
+            Icons.done_all,
+            isDark ? const Color(0xFF60A5FA) : AppColors.primary,
+            'Read',
+          ),
           'delivered' || 'read' => (Icons.done_all, grey, 'Delivered'),
           'failed' => (Icons.error_outline, AppColors.error, 'Not sent'),
           _ => (
-              Icons.schedule,
-              isDark ? const Color(0xFFFBBF24) : AppColors.fire,
-              'Not sent yet'
-            ),
+            Icons.schedule,
+            isDark ? const Color(0xFFFBBF24) : AppColors.fire,
+            'Not sent yet',
+          ),
         };
         return Icon(icon, size: size, color: color, semanticLabel: label);
       },

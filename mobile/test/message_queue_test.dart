@@ -19,6 +19,7 @@ import 'package:bitchat_messenger/core/message_cipher.dart';
 import 'package:bitchat_messenger/core/nip44.dart';
 import 'package:bitchat_messenger/core/nostr_service.dart';
 import 'package:bitchat_messenger/core/peer_settings_service.dart';
+import 'package:bitchat_messenger/core/read_receipts.dart';
 import 'package:bitchat_messenger/core/photo_cipher.dart';
 import 'package:bitchat_messenger/core/server_service.dart';
 import 'package:bitchat_messenger/core/signaling_service.dart';
@@ -555,6 +556,20 @@ void main() {
     });
   });
 
+  test('with read receipts off, reading tells nobody', () async {
+    ReadReceipts.enabled.value = false;
+    addTearDown(() => ReadReceipts.enabled.value = true);
+    await withServer(() async {
+      await seed('read-me', from: peer, to: me);
+      await start(internet: true);
+      await service.markAsRead(peer);
+      await settle();
+      expect(await status('read-me'), 'read'); // here it is
+      expect(socket.sent.where((p) => p['type'] == 'read_receipt'), isEmpty);
+      expect((await db.getPendingMessages(me)), isEmpty);
+    });
+  });
+
   group('messages to an unresolved contact', () {
     final shortId = Contact.shortIdFor(peer);
     final placeholder = 'pending_$shortId';
@@ -923,8 +938,10 @@ void main() {
         await receipt(id, await hash(utf8.encode('something else')));
         expect(await status(id), 'pending');
 
+        expect((await db.getMessage(id))!.transport, 'server');
         await receipt(id, good);
         expect(await status(id), 'delivered');
+        expect((await db.getMessage(id))!.transport, 'bitchat');
         final sends = mesh.sent.length;
         service.retryPendingMessages();
         await settle();

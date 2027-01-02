@@ -1527,8 +1527,12 @@ class MessageService {
       if (!await _isMineTo(id, receipt.senderPubkey)) return;
       final mine = await _dbService.getMessage(id);
       if (mine == null || await _fingerprint(mine) != data['hash']) return;
+      // Confirmed before the server had it: it went by Bluetooth.
+      final onlyMesh = mine.status == 'pending' || mine.status == 'failed';
+      if (onlyMesh) await _dbService.updateMessageTransport(id, 'bitchat');
       await _onDeliveryReceipt(
-          {'messageId': id, 'receiverPubkey': receipt.senderPubkey});
+          {'messageId': id, 'receiverPubkey': receipt.senderPubkey},
+          transport: onlyMesh ? 'bitchat' : 'server');
     } catch (_) {
       // malformed
     }
@@ -1547,7 +1551,8 @@ class MessageService {
     return base64Encode((await Sha256().hash(data)).bytes);
   }
 
-  Future<void> _onDeliveryReceipt(Map<String, String> receipt) async {
+  Future<void> _onDeliveryReceipt(Map<String, String> receipt,
+      {String transport = 'server'}) async {
     final messageId = receipt['messageId'];
     if (messageId == null ||
         !await _isMineTo(messageId, receipt['receiverPubkey'])) {
@@ -1568,6 +1573,7 @@ class MessageService {
         type: 'status_update',
         timestamp: DateTime.now().millisecondsSinceEpoch ~/ 1000,
         status: 'delivered',
+        transport: transport,
       ));
     } catch (_) {}
   }

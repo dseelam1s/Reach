@@ -8,14 +8,10 @@ import 'package:bitchat_messenger/core/theme.dart';
 class VoicePlayer extends StatefulWidget {
   final String source;
   final String secsLabel;
-  final bool light; // on a filled (outgoing) bubble → white controls
-  final String timeLabel;
   const VoicePlayer({
     super.key,
     required this.source,
     required this.secsLabel,
-    required this.light,
-    required this.timeLabel,
   });
 
   @override
@@ -82,10 +78,9 @@ class _VoicePlayerState extends State<VoicePlayer> {
 
   @override
   Widget build(BuildContext context) {
-    final fg = widget.light ? Colors.white : AppColors.primary;
-    final track = widget.light
-        ? Colors.white.withAlpha(90)
-        : AppColors.primary.withAlpha(50);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final fg = isDark ? const Color(0xFF60A5FA) : AppColors.primary;
+    final track = fg.withAlpha(60);
     final totalSecs = _total.inSeconds > 0
         ? _total.inSeconds
         : int.tryParse(widget.secsLabel) ?? 0;
@@ -112,7 +107,7 @@ class _VoicePlayerState extends State<VoicePlayer> {
           Expanded(
             child: Column(
               mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.end,
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 ClipRRect(
                   borderRadius: BorderRadius.circular(4),
@@ -125,12 +120,12 @@ class _VoicePlayerState extends State<VoicePlayer> {
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  '🎤 $label · ${widget.timeLabel}',
+                  '🎤 $label',
                   style: TextStyle(
-                    fontSize: 10,
-                    color: widget.light
-                        ? Colors.white.withAlpha(180)
-                        : AppColors.textMuted,
+                    fontSize: 11,
+                    color: isDark
+                        ? AppColors.darkTextMuted
+                        : AppColors.textSecondary,
                   ),
                 ),
               ],

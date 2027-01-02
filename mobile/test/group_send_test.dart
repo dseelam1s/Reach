@@ -19,6 +19,7 @@ import 'package:bitchat_messenger/core/nip44.dart';
 import 'package:bitchat_messenger/core/peer_settings_service.dart';
 import 'package:bitchat_messenger/core/server_service.dart';
 import 'package:bitchat_messenger/core/signaling_service.dart';
+import 'package:bitchat_messenger/core/widgets/look.dart';
 import 'package:bitchat_messenger/features/chat/models/message.dart';
 import 'package:bitchat_messenger/features/groups/screens/group_chat_screen.dart';
 import 'package:bitchat_messenger/features/groups/services/group_service.dart';
@@ -329,8 +330,11 @@ void main() {
                 peerSettings: mutes))),
         () => MockClient((_) async => http.Response('{}', 404)));
     await tester.pumpAndSettle();
-    expect(find.text('Sent'), findsOneWidget); // the newest only
-    expect(find.text('Sending…'), findsOneWidget);
+    Finder ticks(String status) => find.byWidgetPredicate(
+        (w) => w is MessageTicks && w.status == status);
+    expect(ticks('sent'), findsNWidgets(2));
+    expect(ticks('pending'), findsOneWidget);
+    expect(find.text('Waiting to send'), findsNothing);
     await tester.tap(find.text('Not sent · Tap to retry'));
     expect(service.retried, ['b']);
 

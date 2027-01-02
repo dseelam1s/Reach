@@ -534,6 +534,12 @@ class DatabaseService {
     return maps.map((m) => Message.fromMap(m)).toList();
   }
 
+  Future<void> updateMessageTransport(String id, String transport) async {
+    final db = await database;
+    await db.update('messages', {'transport': transport},
+        where: 'id = ?', whereArgs: [id]);
+  }
+
   Future<void> updateMessageContent(String id, String content) async {
     final db = await database;
     await db.update('messages', {'content': content},

@@ -2,15 +2,15 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:math' show max;
 import 'package:image_picker/image_picker.dart';
-import 'package:record/record.dart';
-import 'package:path_provider/path_provider.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:bitchat_messenger/core/labels.dart';
 import 'package:bitchat_messenger/core/message_notifier.dart';
 import 'package:bitchat_messenger/core/theme.dart';
+import 'package:bitchat_messenger/core/widgets/chat_look.dart';
 import 'package:bitchat_messenger/core/widgets/chat_photo.dart';
+import 'package:bitchat_messenger/core/widgets/look.dart';
 import 'package:bitchat_messenger/core/widgets/voice_player.dart';
 import 'package:bitchat_messenger/core/widgets/permission_ui.dart';
 import 'package:bitchat_messenger/features/chat/models/message.dart';
@@ -22,7 +22,6 @@ import 'package:bitchat_messenger/features/contacts/models/contact.dart';
 import 'package:bitchat_messenger/features/safety/safety_ui.dart';
 
 const _kAccent = AppColors.primary;
-const _kMetaGray = Color(0xFF9AA3C8);
 
 class ChatScreen extends StatefulWidget {
   final String contactPubkey;
@@ -52,8 +51,7 @@ class ChatScreen extends StatefulWidget {
   State<ChatScreen> createState() => _ChatScreenState();
 }
 
-class _ChatScreenState extends State<ChatScreen>
-    with SingleTickerProviderStateMixin {
+class _ChatScreenState extends State<ChatScreen> {
   final _textController = TextEditingController();
   final _scrollController = ScrollController();
   List<Message> _messages = [];
@@ -64,10 +62,9 @@ class _ChatScreenState extends State<ChatScreen>
   // Starts as a placeholder when the contact isn't resolved yet.
   late String _contactPubkey = widget.contactPubkey;
 
-  // Presence Field: live range events shown inline in the conversation.
+  // Live range events shown inline in the conversation.
   bool _inRange = false;
   final List<_RangeEvent> _rangeEvents = [];
-  late final AnimationController _sendPulse;
 
   static const _pageSize = 50;
   int _offset = 0;
@@ -81,12 +78,6 @@ class _ChatScreenState extends State<ChatScreen>
   String? _localPicPath;
 
   Message? _replyingTo;
-
-  // Voice notes
-  final _recorder = AudioRecorder();
-  bool _isRecording = false;
-  int _recordSecs = 0;
-  Timer? _recordTimer;
 
   bool _contactIsTyping = false;
   Timer? _typingDismissTimer;
@@ -116,9 +107,6 @@ class _ChatScreenState extends State<ChatScreen>
     _lifecycle = AppLifecycleListener(onResume: () {
       if (_readOnReturn) _markRead();
     });
-    _sendPulse = AnimationController(
-        vsync: this, duration: const Duration(milliseconds: 1600))
-      ..repeat();
     _inRange = widget.messageService.nearbyUsers.contains(_contactPubkey);
     _rangeSub = widget.messageService.nearbyChangedStream.listen((set) {
       final now = set.contains(_contactPubkey);
@@ -168,7 +156,10 @@ class _ChatScreenState extends State<ChatScreen>
           _messages = _messages.map((m) {
             if (m.id == message.id) {
               found = true;
-              return m.copyWith(status: message.status);
+              return m.copyWith(
+                  status: message.status,
+                  transport:
+                      message.transport == 'bitchat' ? 'bitchat' : null);
             }
             return m;
           }).toList();
@@ -271,31 +262,16 @@ class _ChatScreenState extends State<ChatScreen>
           const SizedBox(height: 2),
           Text(
             '#$shortId',
-            style: const TextStyle(
-                fontSize: 12, color: _kMetaGray, letterSpacing: 2),
+            style: TextStyle(
+                fontSize: 12,
+                color: isDark ? AppColors.darkTextMuted : AppColors.textMuted,
+                letterSpacing: 2),
           ),
           const SizedBox(height: 10),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-            decoration: BoxDecoration(
-              color: isNearby
-                  ? AppColors.coral.withAlpha(22)
-                  : (isDark ? AppColors.darkCard : AppColors.card),
-              borderRadius: BorderRadius.circular(999),
-            ),
-            child: Text(
-              isNearby
-                  ? '● you\'re near each other right now'
-                  : '🔒 end-to-end encrypted',
-              style: TextStyle(
-                fontSize: 11,
-                fontWeight: FontWeight.w600,
-                color: isNearby
-                    ? AppColors.coral
-                    : (isDark ? AppColors.darkTextMuted : AppColors.textMuted),
-              ),
-            ),
-          ),
+          if (isNearby)
+            const ChatRemark('You\'re near each other right now',
+                tone: Tone.blue, icon: Icons.bluetooth),
+          const _EncryptedPill(),
         ],
       ),
     );
@@ -329,22 +305,6 @@ class _ChatScreenState extends State<ChatScreen>
       items.add(_rangeEvents[ei++]);
     }
     return items;
-  }
-
-  /// Id of the newest visible outgoing message — the only one that shows a
-  /// delivery-status word (iMessage style), so the chat stays uncluttered.
-  String? get _latestOutgoingMsgId {
-    for (var i = _messages.length - 1; i >= 0; i--) {
-      final m = _messages[i];
-      if (m.type == 'delivery_receipt' ||
-          m.type == 'read_receipt' ||
-          m.type == 'reaction' ||
-          m.type == 'status_update') {
-        continue;
-      }
-      if (m.senderPubkey == widget.messageService.publicKey) return m.id;
-    }
-    return null;
   }
 
   Future<void> _loadMessages({bool initial = false}) async {
@@ -410,60 +370,24 @@ class _ChatScreenState extends State<ChatScreen>
     }
   }
 
-  void _showCallPicker(BuildContext ctx) {
-    final cs = widget.callService!;
-    if (cs.hasActiveCall) return;
-
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    showModalBottomSheet(
-      context: ctx,
-      backgroundColor: isDark ? AppColors.darkCard : Colors.white,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (_) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 16),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              ListTile(
-                leading: const Icon(Icons.call_outlined, color: _kAccent),
-                title: const Text('Voice call'),
-                onTap: () async {
-                  Navigator.pop(ctx);
-                  final err = await cs.startCall(_contactPubkey, remoteName: widget.contactName);
-                  if (!mounted) return;
-                  if (err != null) {
-                    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(err)));
-                    return;
-                  }
-                  Navigator.push(context, MaterialPageRoute(builder: (_) => InCallScreen(callService: cs)));
-                },
-              ),
-              ListTile(
-                leading: const Icon(Icons.videocam_outlined, color: _kAccent),
-                title: const Text('Video call'),
-                onTap: () async {
-                  Navigator.pop(ctx);
-                  final err = await cs.startCall(
-                    _contactPubkey,
-                    remoteName: widget.contactName,
-                    isVideo: true,
-                  );
-                  if (!mounted) return;
-                  if (err != null) {
-                    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(err)));
-                    return;
-                  }
-                  Navigator.push(context, MaterialPageRoute(builder: (_) => InCallScreen(callService: cs)));
-                },
-              ),
-            ],
-          ),
-        ),
-      ),
+  Future<void> _call({required bool video}) async {
+    final calls = widget.callService!;
+    if (calls.hasActiveCall) return;
+    final problem = await calls.startCall(
+      _contactPubkey,
+      remoteName: _displayName ?? widget.contactName,
+      isVideo: video,
     );
+    if (!mounted) return;
+    if (problem != null) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(problem)));
+      return;
+    }
+    Navigator.push(
+        context,
+        MaterialPageRoute(
+            builder: (_) => InCallScreen(callService: calls)));
   }
 
   void _scrollToNewest() {
@@ -491,32 +415,10 @@ class _ChatScreenState extends State<ChatScreen>
     await widget.messageService.sendImageMessage(File(picked.path), _contactPubkey);
   }
 
-  Future<void> _startRecording() async {
-    if (!await ensureMicrophone(context) || !mounted) return;
-    final dir = await getTemporaryDirectory();
-    final path =
-        '${dir.path}/rec_${DateTime.now().millisecondsSinceEpoch}.m4a';
-    await _recorder.start(const RecordConfig(encoder: AudioEncoder.aacLc),
-        path: path);
-    _recordTimer?.cancel();
-    setState(() {
-      _isRecording = true;
-      _recordSecs = 0;
-    });
-    _recordTimer = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (mounted) setState(() => _recordSecs++);
-    });
-  }
-
-  Future<void> _stopRecording({required bool send}) async {
-    _recordTimer?.cancel();
-    final path = await _recorder.stop();
-    final secs = _recordSecs;
-    if (mounted) setState(() => _isRecording = false);
-    if (!send || path == null || secs < 1) return;
+  Future<void> _sendVoice(File recording, int seconds) async {
     _scrollToNewest();
     await widget.messageService
-        .sendVoiceMessage(File(path), secs, _contactPubkey);
+        .sendVoiceMessage(recording, seconds, _contactPubkey);
   }
 
   void _sendMessage() async {
@@ -528,32 +430,14 @@ class _ChatScreenState extends State<ChatScreen>
     final reply = _replyingTo;
     if (reply != null) setState(() => _replyingTo = null);
 
-    bool anySent = false;
     try {
-      final messageId = await widget.messageService.sendMessage(
+      await widget.messageService.sendMessage(
         _contactPubkey,
         text,
         replyToId: reply?.id,
         replySnippet: reply == null ? null : shorten(reply.preview, 80),
       );
-      if (messageId != null) {
-        final msgs = await widget.messageService.getChatMessages(_contactPubkey, limit: 10);
-        final msg = msgs.where((m) => m.id == messageId).firstOrNull;
-        // Nearby, it is on its way and only waits for their confirmation.
-        anySent = msg == null ||
-            msg.status != 'pending' ||
-            widget.messageService.nearbyUsers.contains(_contactPubkey);
-      }
     } catch (_) {}
-
-    if (!anySent && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Message queued — will send when connection is available'),
-          duration: Duration(seconds: 3),
-        ),
-      );
-    }
   }
 
   Widget _buildContactAvatar(String displayName, double size) {
@@ -561,14 +445,15 @@ class _ChatScreenState extends State<ChatScreen>
     Widget fallback = Container(
       width: size,
       height: size,
-      decoration: const BoxDecoration(color: _kAccent, shape: BoxShape.circle),
+      decoration: BoxDecoration(
+          color: personColor(_contactPubkey), shape: BoxShape.circle),
       child: Center(
         child: Text(
           initial,
           style: TextStyle(
             color: Colors.white,
             fontSize: size * 0.38,
-            fontWeight: FontWeight.w600,
+            fontWeight: FontWeight.w700,
           ),
         ),
       ),
@@ -598,17 +483,17 @@ class _ChatScreenState extends State<ChatScreen>
     return fallback;
   }
 
-  bool _showTimestamp(int msgIndex) {
-    if (msgIndex == 0) return true;
-    final curr = _messages[msgIndex];
-    final prev = _messages[msgIndex - 1];
-    return (curr.timestamp - prev.timestamp) > 3600;
+  /// What keeps my message on this phone right now, or null if it can go.
+  String? _waitingFor(Message m) {
+    if (m.status != 'pending' || widget.messageService.hasInternet) return null;
+    if (m.type == 'voice_note') return 'Waiting for internet';
+    return widget.messageService.nearbyUsers.contains(_contactPubkey)
+        ? null
+        : 'Waiting to send';
   }
 
-  String _formatTimestamp(int ts) {
-    final at = DateTime.fromMillisecondsSinceEpoch(ts * 1000);
-    return '${dayLabel(at)} ${clockLabel(context, at)}';
-  }
+  String _authorOf(Message m, String contactName) =>
+      m.senderPubkey == widget.messageService.publicKey ? 'You' : contactName;
 
   @override
   void dispose() {
@@ -625,9 +510,6 @@ class _ChatScreenState extends State<ChatScreen>
     _rangeSub?.cancel();
     _resolvedSub?.cancel();
     widget.messageService.peerSettings.removeListener(_onPeerSettingsChanged);
-    _sendPulse.dispose();
-    _recordTimer?.cancel();
-    _recorder.dispose();
     super.dispose();
   }
 
@@ -647,17 +529,24 @@ class _ChatScreenState extends State<ChatScreen>
     final isMuted = widget.messageService.peerSettings.isMuted(_contactPubkey);
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
-    final cs = theme.colorScheme;
 
+    final hasInternet = widget.messageService.hasInternet;
     final statusLabel = _contactIsTyping
         ? 'typing…'
         : isNearby
-            ? '● IN RANGE · bluetooth'
+            ? (hasInternet
+                ? 'Bluetooth nearby'
+                : 'Bluetooth nearby · no internet')
             // About this phone. Whether they are online we don't know, so
             // we don't say.
-            : widget.messageService.hasInternet
+            : hasInternet
                 ? null
                 : 'Waiting for network…';
+    final someoneNearby = widget.messageService.nearbyUsers.isNotEmpty;
+    final items = _chatItems;
+    final me = widget.messageService.publicKey;
+    final queued = _messages
+        .any((m) => m.senderPubkey == me && _waitingFor(m) != null);
 
     return Scaffold(
       appBar: AppBar(
@@ -668,51 +557,10 @@ class _ChatScreenState extends State<ChatScreen>
           padding: const EdgeInsets.only(left: 12),
         ),
         titleSpacing: 0,
-        // Presence Field: coral line under the header while they're in range
-        bottom: isNearby
-            ? PreferredSize(
-                preferredSize: const Size.fromHeight(2.5),
-                child: Container(
-                  height: 2.5,
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(colors: [
-                      AppColors.coral,
-                      AppColors.coral.withAlpha(30),
-                    ]),
-                  ),
-                ),
-              )
-            : null,
         title: Row(
           children: [
-            Stack(
-              clipBehavior: Clip.none,
-              children: [
-                Container(
-                  width: 42,
-                  height: 42,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    border: isNearby
-                        ? const Border.fromBorderSide(
-                            BorderSide(color: Colors.white, width: 2))
-                        : null,
-                    // Ring alone carries "in range" — the old halo plus ring
-                    // plus dot read as noise at 42px.
-                    boxShadow: isNearby
-                        ? AppDepth.soft(AppColors.coral, opacity: 0.22)
-                        : null,
-                  ),
-                  child: Padding(
-                    padding: EdgeInsets.all(isNearby ? 2.0 : 0),
-                    child: _buildContactAvatar(displayName, isNearby ? 38 : 42),
-                  ),
-                ),
-              ],
-            ),
+            _buildContactAvatar(displayName, 36),
             const SizedBox(width: 10),
-            // Flexible + ellipsis: the coral in-range status is wide — without
-            // this the title row overflows next to the call buttons.
             Flexible(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -734,11 +582,10 @@ class _ChatScreenState extends State<ChatScreen>
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      fontSize: isNearby && !_contactIsTyping ? 10.5 : 12,
-                      color: Colors.white.withAlpha(220),
-                      fontWeight:
-                          isNearby || _contactIsTyping ? FontWeight.w700 : FontWeight.w500,
-                      letterSpacing: isNearby && !_contactIsTyping ? 0.5 : 0,
+                      fontSize: 12,
+                      color: Colors.white.withAlpha(225),
+                      fontWeight: FontWeight.w500,
+                      letterSpacing: 0,
                     ),
                   ),
                 ],
@@ -747,22 +594,18 @@ class _ChatScreenState extends State<ChatScreen>
           ],
         ),
         actions: [
-          if (widget.callService != null &&
-              widget.messageService.hasInternet &&
-              !isBlocked)
-            IconButton(
-              icon: const Icon(Icons.call_outlined, size: 22),
-              onPressed: () => _showCallPicker(context),
-              tooltip: 'Call',
-            ),
-          if (widget.callService != null &&
-              widget.messageService.hasInternet &&
-              !isBlocked)
+          if (widget.callService != null && hasInternet && !isBlocked) ...[
             IconButton(
               icon: const Icon(Icons.videocam_outlined, size: 24),
-              onPressed: () => _showCallPicker(context),
-              tooltip: 'Video',
+              onPressed: () => _call(video: true),
+              tooltip: 'Video call',
             ),
+            IconButton(
+              icon: const Icon(Icons.call_outlined, size: 22),
+              onPressed: () => _call(video: false),
+              tooltip: 'Voice call',
+            ),
+          ],
           PopupMenuButton<String>(
             icon: const Icon(Icons.more_vert, size: 22),
             onSelected: (value) async {
@@ -832,23 +675,23 @@ class _ChatScreenState extends State<ChatScreen>
           ),
         ],
       ),
-      body: Column(
+      body: ChatGround(
+        child: Column(
         children: [
+          if (!hasInternet)
+            NoticeBanner(
+              tone: Tone.amber,
+              icon: someoneNearby ? Icons.bluetooth : Icons.wifi_off,
+              title: someoneNearby
+                  ? 'You\'re offline — sending by Bluetooth'
+                  : 'You\'re offline — messages wait here',
+              text: someoneNearby
+                  ? 'Messages hop phone-to-phone nearby. Keep Reach open.'
+                  : 'They go out by themselves once you\'re online or someone '
+                      'with Reach is nearby. Keep Reach open.',
+            ),
           Expanded(
-            child: Stack(
-              children: [
-                // Presence Field: faint beacon rings rise from the bottom —
-                // you are the beacon; slightly stronger while they're in range.
-                Positioned.fill(
-                  child: IgnorePointer(
-                    child: CustomPaint(
-                      painter: _BeaconRingsPainter(
-                        isDark: isDark,
-                        inRange: isNearby,
-                      ),
-                    ),
-                  ),
-                ),
+            child:
                 _isLoadingInitial
                     ? const Center(
                         child: CircularProgressIndicator(
@@ -893,9 +736,38 @@ class _ChatScreenState extends State<ChatScreen>
                         // keyboard opens.
                         reverse: true,
                         padding: const EdgeInsets.fromLTRB(12, 12, 12, 8),
-                        itemCount: _chatItems.length + 1,
+                        // Below the newest: typing and waiting. Above the
+                        // oldest: what came before.
+                        itemCount: items.length + 2,
                         itemBuilder: (context, index) {
-                          if (index == _chatItems.length) {
+                          if (index == 0) {
+                            return Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                if (queued)
+                                  const ChatRemark(
+                                      'Queued messages send automatically'),
+                                if (_contactIsTyping)
+                                  Align(
+                                    alignment: Alignment.centerLeft,
+                                    child: ChatBubble(
+                                      isMe: false,
+                                      child: Padding(
+                                        padding:
+                                            const EdgeInsets.only(bottom: 3),
+                                        child: Text('$displayName is typing…',
+                                            style: TextStyle(
+                                                fontSize: 14,
+                                                color: isDark
+                                                    ? AppColors.darkTextMuted
+                                                    : AppColors.textMuted)),
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            );
+                          }
+                          if (index == items.length + 1) {
                             return _isLoadingMore
                                 ? const Padding(
                                     padding: EdgeInsets.symmetric(vertical: 12),
@@ -910,16 +782,19 @@ class _ChatScreenState extends State<ChatScreen>
                                   )
                                 : _hasMore
                                     ? const SizedBox(height: 4)
-                                    : _buildConversationStart(displayName, isDark);
+                                    : const _EncryptedPill();
                           }
 
-                          final item = _chatItems[_chatItems.length - 1 - index];
+                          final at = items.length - index;
+                          final item = items[at];
                           if (item is _RangeEvent) {
-                            return _RangeDivider(
-                              entered: item.entered,
-                              name: _displayName ?? displayName,
-                              timestamp: item.timestamp,
-                            );
+                            final time = clockLabel(
+                                context,
+                                DateTime.fromMillisecondsSinceEpoch(
+                                    item.timestamp * 1000));
+                            return ChatRemark(item.entered
+                                ? '$displayName is nearby · $time'
+                                : '$displayName is out of range · $time');
                           }
                           final msg = item as Message;
                           if (msg.type == 'delivery_receipt' ||
@@ -929,41 +804,42 @@ class _ChatScreenState extends State<ChatScreen>
                             return const SizedBox.shrink();
                           }
 
-                          final isMe =
-                              msg.senderPubkey == widget.messageService.publicKey;
+                          final isMe = msg.senderPubkey == me;
                           final canRetry = isMe &&
                               msg.status == 'failed' &&
                               msg.content != Message.deletedText;
-                          final retryCallback = canRetry
-                              ? () => widget.messageService.retryMessage(msg.id)
-                              : null;
-
-                          final showTs = _showTimestamp(_messages.indexOf(msg));
+                          final quoted = msg.replyToId == null
+                              ? null
+                              : _messages
+                                  .where((m) => m.id == msg.replyToId)
+                                  .firstOrNull;
                           return Column(
                             mainAxisSize: MainAxisSize.min,
-                            // stretch forces full-width so crossAxisAlignment.end
-                            // inside _Bubble aligns against the real screen edge
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
-                              if (showTs)
-                                _TimestampSeparator(
-                                  label: _formatTimestamp(msg.timestamp),
-                                ),
+                              if (DayPill.between(
+                                  items
+                                      .take(at)
+                                      .whereType<Message>()
+                                      .lastOrNull,
+                                  msg))
+                                DayPill(msg.timestamp),
                               _Bubble(
                                 message: msg,
                                 isMe: isMe,
-                                onRetry: retryCallback,
-                                contactName: _displayName ?? displayName,
-                                contactLocalPicPath: _localPicPath,
-                                contactPicUrl: widget.contactProfilePictureUrl,
-                                isLatestOutgoing: msg.id == _latestOutgoingMsgId,
-                                canSendNow: isNearby ||
-                                    widget.messageService.hasInternet,
+                                onRetry: canRetry
+                                    ? () => widget.messageService
+                                        .retryMessage(msg.id)
+                                    : null,
+                                waitingFor: isMe ? _waitingFor(msg) : null,
+                                quotedAuthor: quoted == null
+                                    ? null
+                                    : _authorOf(quoted, displayName),
                                 reactions:
                                     _reactionsByTarget[msg.id] ?? const [],
                                 onReact: (emoji) => widget.messageService
-                                    .sendReaction(_contactPubkey,
-                                        msg.id, emoji),
+                                    .sendReaction(
+                                        _contactPubkey, msg.id, emoji),
                                 onReply: () =>
                                     setState(() => _replyingTo = msg),
                                 onDeleteForMe: () async {
@@ -982,47 +858,22 @@ class _ChatScreenState extends State<ChatScreen>
                           );
                         },
                       ),
-              ],
-            ),
           ),
 
-          // ── Reply preview (composer) ─────────────────────────────────────
+          // ── Reply preview ────────────────────────────────────────────────
           if (_replyingTo != null)
-            Container(
-              color: isDark ? AppColors.darkSurface : Colors.white,
-              padding: const EdgeInsets.fromLTRB(16, 8, 8, 0),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 6, 12, 0),
               child: Row(
                 children: [
-                  Container(width: 3, height: 34, color: AppColors.coral),
-                  const SizedBox(width: 10),
                   Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          _replyingTo!.senderPubkey ==
-                                  widget.messageService.publicKey
-                              ? 'You'
-                              : (_displayName ?? displayName),
-                          style: const TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w700,
-                              color: AppColors.coral),
-                        ),
-                        Text(
-                          _replyingTo!.preview,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                              fontSize: 12.5,
-                              color: isDark
-                                  ? AppColors.darkTextMuted
-                                  : AppColors.textMuted),
-                        ),
-                      ],
+                    child: QuotedMessage(
+                      _replyingTo!.preview,
+                      author: _authorOf(_replyingTo!, displayName),
                     ),
                   ),
                   IconButton(
+                    tooltip: 'Don\'t reply',
                     icon: const Icon(Icons.close, size: 18),
                     onPressed: () => setState(() => _replyingTo = null),
                   ),
@@ -1030,262 +881,36 @@ class _ChatScreenState extends State<ChatScreen>
               ),
             ),
 
-          // ── Input bar ───────────────────────────────────────────────────
           if (isBlocked)
             BlockedBar(
               name: displayName,
               onUnblock: () => _onSafetyAction('unblock', displayName),
             )
           else
-          Container(
-            color: isDark ? AppColors.darkSurface : Colors.white,
-            padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
-            child: SafeArea(
-              top: false,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (_isRecording)
-                    Row(
-                      children: [
-                        const SizedBox(width: 6),
-                        Container(
-                          width: 12,
-                          height: 12,
-                          decoration: const BoxDecoration(
-                              color: AppColors.error, shape: BoxShape.circle),
-                        ),
-                        const SizedBox(width: 10),
-                        Text(
-                          'Recording  ${(_recordSecs ~/ 60).toString().padLeft(1, '0')}:${(_recordSecs % 60).toString().padLeft(2, '0')}',
-                          style: const TextStyle(
-                              fontWeight: FontWeight.w600, fontSize: 15),
-                        ),
-                        const Spacer(),
-                        IconButton(
-                          icon: const Icon(Icons.delete_outline,
-                              color: AppColors.error, size: 26),
-                          onPressed: () => _stopRecording(send: false),
-                        ),
-                        const SizedBox(width: 6),
-                        GestureDetector(
-                          onTap: () => _stopRecording(send: true),
-                          child: Container(
-                            width: 44,
-                            height: 44,
-                            decoration: const BoxDecoration(
-                                color: AppColors.coral, shape: BoxShape.circle),
-                            child: const Icon(Icons.send_rounded,
-                                color: Colors.white, size: 22),
-                          ),
-                        ),
-                      ],
-                    )
-                  else
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.center,
-                    children: [
-                      // Purple "+" circle — opens image picker
-                      GestureDetector(
-                        onTap: _sendImageMessage,
-                        child: Container(
-                          width: 44,
-                          height: 44,
-                          decoration: const BoxDecoration(
-                            color: _kAccent,
-                            shape: BoxShape.circle,
-                          ),
-                          child: const Icon(Icons.add, color: Colors.white, size: 22),
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-
-                      // Text field pill with emoji icon inside
-                      Expanded(
-                        child: Container(
-                          constraints:
-                              const BoxConstraints(minHeight: 46, maxHeight: 120),
-                          decoration: BoxDecoration(
-                            color: isDark ? AppColors.darkInputBg : AppColors.inputBg,
-                            borderRadius: BorderRadius.circular(999),
-                            border: Border.all(
-                              color: isDark
-                                  ? AppColors.darkDivider
-                                  : AppColors.divider,
-                              width: 1,
-                            ),
-                          ),
-                          child: Row(
-                            crossAxisAlignment: CrossAxisAlignment.center,
-                            children: [
-                              Expanded(
-                                child: TextField(
-                                  controller: _textController,
-                                  maxLines: 4,
-                                  minLines: 1,
-                                  style: TextStyle(color: cs.onSurface, fontSize: 14),
-                                  decoration: InputDecoration(
-                                    hintText: 'Type a message...',
-                                    hintStyle: TextStyle(
-                                        color: cs.onSurface.withAlpha(90)),
-                                    border: InputBorder.none,
-                                    enabledBorder: InputBorder.none,
-                                    focusedBorder: InputBorder.none,
-                                    contentPadding: const EdgeInsets.symmetric(
-                                        horizontal: 16, vertical: 12),
-                                    filled: false,
-                                  ),
-                                  onSubmitted: (_) => _sendMessage(),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-
-                      // Mic — hold nothing, tap to record, tap send/cancel
-                      IconButton(
-                        icon: Icon(Icons.mic_none_rounded,
-                            size: 26,
-                            color:
-                                isDark ? AppColors.darkTextMuted : AppColors.textMuted),
-                        onPressed: _startRecording,
-                      ),
-
-                      // Send button — coral with a ripple pulse when the
-                      // message will travel through the air (no internet,
-                      // contact in BLE range); cobalt and still when online.
-                      ValueListenableBuilder<TextEditingValue>(
-                        valueListenable: _textController,
-                        builder: (_, val, __) {
-                          final hasText = val.text.trim().isNotEmpty;
-                          final airPath = !widget.messageService.hasInternet &&
-                              widget.messageService.nearbyUsers
-                                  .contains(_contactPubkey);
-                          return GestureDetector(
-                            onTap: hasText ? _sendMessage : null,
-                            child: AnimatedOpacity(
-                              duration: const Duration(milliseconds: 150),
-                              opacity: hasText ? 1.0 : 0.45,
-                              child: SizedBox(
-                                width: 52,
-                                height: 52,
-                                child: Stack(
-                                  alignment: Alignment.center,
-                                  children: [
-                                    if (airPath)
-                                      AnimatedBuilder(
-                                        animation: _sendPulse,
-                                        builder: (_, __) {
-                                          final t = _sendPulse.value;
-                                          return Container(
-                                            width: 40 + 12 * t,
-                                            height: 40 + 12 * t,
-                                            decoration: BoxDecoration(
-                                              shape: BoxShape.circle,
-                                              border: Border.all(
-                                                color: AppColors.coral.withAlpha(
-                                                    ((1 - t) * 150).round()),
-                                                width: 2,
-                                              ),
-                                            ),
-                                          );
-                                        },
-                                      ),
-                                    Container(
-                                      width: 46,
-                                      height: 46,
-                                      decoration: BoxDecoration(
-                                        gradient: airPath
-                                            ? AppDepth.ember
-                                            : AppDepth.cobalt,
-                                        shape: BoxShape.circle,
-                                        boxShadow: hasText
-                                            ? AppDepth.lift(airPath
-                                                ? AppColors.coral
-                                                : AppColors.primary)
-                                            : null,
-                                      ),
-                                      child: const Icon(
-                                        Icons.send_rounded,
-                                        color: Colors.white,
-                                        size: 22,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          );
-                        },
-                      ),
-                    ],
-                  ),
-                  if (!widget.messageService.hasInternet)
-                    _OfflineHint(isNearby: isNearby),
-                ],
-              ),
+            MessageComposer(
+              controller: _textController,
+              hint: !hasInternet && someoneNearby
+                  ? 'Message — works offline'
+                  : 'Message',
+              onSend: _sendMessage,
+              onPhoto: _sendImageMessage,
+              onVoice: _sendVoice,
             ),
-          ),
         ],
-      ),
-    );
-  }
-}
-
-
-// ── Timestamp separator ──────────────────────────────────────────────────────
-
-class _TimestampSeparator extends StatelessWidget {
-  final String label;
-  const _TimestampSeparator({required this.label});
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 12),
-      child: Center(
-        child: Text(
-          label,
-          style: const TextStyle(fontSize: 12, color: _kMetaGray),
         ),
       ),
     );
   }
 }
 
-
-// ── Offline hint ─────────────────────────────────────────────────────────────
-
-/// Under the composer while this phone has no internet: what happens to a
-/// message written now.
-class _OfflineHint extends StatelessWidget {
-  final bool isNearby;
-  const _OfflineHint({required this.isNearby});
+class _EncryptedPill extends StatelessWidget {
+  const _EncryptedPill();
 
   @override
-  Widget build(BuildContext context) {
-    final color = isNearby ? AppColors.amber : AppColors.darkTextMuted;
-    return Padding(
-      padding: const EdgeInsets.only(top: 6),
-      child: Row(
-        children: [
-          Icon(isNearby ? Icons.wifi_tethering : Icons.wifi_off_outlined,
-              size: 11, color: color),
-          const SizedBox(width: 4),
-          Flexible(
-            child: Text(
-              isNearby
-                  ? 'No internet. Messages go over Bluetooth.'
-                  : 'No internet. Messages wait until you\'re connected.',
-              style: TextStyle(fontSize: 10, color: color),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
+  Widget build(BuildContext context) => const ChatRemark(
+      'End-to-end encrypted',
+      tone: Tone.amber,
+      icon: Icons.lock_outline);
 }
 
 // ── Message bubble ───────────────────────────────────────────────────────────
@@ -1294,423 +919,140 @@ class _Bubble extends StatelessWidget {
   final Message message;
   final bool isMe;
   final VoidCallback? onRetry;
-  final String? contactName;
-  final String? contactLocalPicPath;
-  final String? contactPicUrl;
-  final bool isLatestOutgoing;
-  final bool canSendNow;
+  final String? waitingFor;
+  final String? quotedAuthor;
   final List<String> reactions;
-  final void Function(String emoji)? onReact;
-  final VoidCallback? onReply;
-  final VoidCallback? onDeleteForMe;
-  final VoidCallback? onDeleteForEveryone;
+  final void Function(String emoji) onReact;
+  final VoidCallback onReply;
+  final VoidCallback onDeleteForMe;
+  final VoidCallback onDeleteForEveryone;
 
   const _Bubble({
     required this.message,
     required this.isMe,
-    this.onRetry,
-    this.contactName,
-    this.contactLocalPicPath,
-    this.contactPicUrl,
-    this.isLatestOutgoing = false,
-    this.canSendNow = true,
-    this.reactions = const [],
-    this.onReact,
-    this.onReply,
-    this.onDeleteForMe,
-    this.onDeleteForEveryone,
+    required this.onRetry,
+    required this.waitingFor,
+    required this.quotedAuthor,
+    required this.reactions,
+    required this.onReact,
+    required this.onReply,
+    required this.onDeleteForMe,
+    required this.onDeleteForEveryone,
   });
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
-
-    // Presence Field bubbles:
-    // outgoing — cobalt online, coral when it went through the air (BLE);
-    // incoming — airy outline, no filled slab.
-    final viaAir = message.transport == 'bitchat';
-    final bubbleBg = isMe
-        ? (viaAir
-            ? AppColors.coral
-            : (isDark ? AppColors.primaryDark : AppColors.primary))
-        : Colors.transparent;
-    final bubbleBorder = isMe
-        ? null
-        : Border.all(
-            color: isDark ? const Color(0xFF3A4386) : const Color(0xFFC9D2F5),
-            width: 1.5,
-          );
-    final textColor = isMe
-        ? Colors.white
-        : (isDark ? AppColors.darkTextPrimary : AppColors.textPrimary);
-
-    final isImage = message.type == 'image';
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final isPhoto = message.type == 'image';
     final isDeleted = message.content == Message.deletedText;
+    final snippet = message.type == 'text' ? message.replySnippet : null;
 
-    Widget? statusIcon;
-    if (isMe) {
-      if (message.status == 'failed') {
-        // Always show error regardless of transport.
-        statusIcon = Icon(Icons.error_outline, size: 12, color: AppColors.error);
-      } else if (message.transport == 'server' && isLatestOutgoing) {
-        // Status word under the newest outgoing message only (iMessage
-        // style).
-        // Read receipts intentionally not surfaced: 'read' shows as
-        // 'Delivered'.
-        final label = switch (message.status) {
-          'pending' => canSendNow ? 'Sending…' : 'Waiting to send',
-          'sent' => 'Sent',
-          'delivered' || 'read' => 'Delivered',
-          _ => null,
-        };
-        if (label != null) {
-          statusIcon = Text(
-            label,
-            style: const TextStyle(
-              fontSize: 10.5,
-              color: _kMetaGray,
-              fontWeight: FontWeight.w500,
-            ),
-          );
-        }
-      }
-    }
-
-    final timeDt = DateTime.fromMillisecondsSinceEpoch(message.timestamp * 1000);
-    final timeLabel = clockLabel(context, timeDt);
-    final timeColor = isMe
-        ? Colors.white.withAlpha(165)
-        : (isDark ? AppColors.darkTextMuted : AppColors.textMuted);
-
-    final Widget textBlock = Column(
-      crossAxisAlignment: CrossAxisAlignment.end,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        // Quoted message (reply)
-        if (message.replyToId != null && message.replySnippet != null)
-          Container(
-            margin: const EdgeInsets.only(bottom: 6),
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-            decoration: BoxDecoration(
-              color: isMe
-                  ? Colors.white.withAlpha(40)
-                  : (isDark ? AppColors.darkCardHover : AppColors.card),
-              borderRadius: BorderRadius.circular(10),
-              border: Border(
-                left: BorderSide(
-                  color: isMe ? Colors.white : AppColors.coral,
-                  width: 3,
-                ),
+    return GestureDetector(
+      onLongPress: () => _showMessageMenu(context),
+      child: Padding(
+        padding: const EdgeInsets.only(bottom: 8),
+        child: Column(
+          crossAxisAlignment:
+              isMe ? CrossAxisAlignment.end : CrossAxisAlignment.start,
+          children: [
+            ChatBubble(
+              isMe: isMe,
+              isPhoto: isPhoto,
+              waiting: waitingFor != null,
+              footer: BubbleFooter(
+                timestamp: message.timestamp,
+                status: isMe && !isDeleted ? message.status : null,
+                viaBluetooth: message.transport == 'bitchat',
+                waitingFor: waitingFor,
               ),
-            ),
-            child: Text(
-              message.replySnippet!,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 12.5,
-                fontStyle: FontStyle.italic,
-                color: isMe
-                    ? Colors.white.withAlpha(210)
-                    : (isDark
-                        ? AppColors.darkTextSecondary
-                        : AppColors.textSecondary),
-              ),
-            ),
-          ),
-        Text(
-          isDeleted ? 'Message deleted' : message.content,
-          style: isDeleted
-              ? TextStyle(
-                  color: isDark
-                      ? AppColors.darkTextMuted
-                      : AppColors.textMuted,
-                  fontSize: 14.5,
-                  height: 1.4,
-                  fontStyle: FontStyle.italic,
-                )
-              : TextStyle(color: textColor, fontSize: 15, height: 1.4),
-        ),
-        const SizedBox(height: 2),
-        Text(timeLabel,
-            style: TextStyle(
-                fontSize: 10,
-                color: isDeleted
-                    ? (isDark ? AppColors.darkTextMuted : AppColors.textMuted)
-                    : timeColor)),
-      ],
-    );
-
-    final isVoice = message.type == 'voice_note';
-    Widget bubbleContent = isImage
-        ? _buildImageContent(context)
-        : isVoice
-            ? VoicePlayer(
-                source: message.content,
-                secsLabel: message.replySnippet ?? '',
-                light: isMe,
-                timeLabel: timeLabel,
-              )
-            : textBlock;
-
-    // Air badge under content on BLE-sent messages
-    if (isMe && viaAir) {
-      bubbleContent = Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          bubbleContent,
-          const SizedBox(height: 4),
-          Text(
-            '↯ through the air · no internet',
-            style: TextStyle(
-              fontSize: 9.5,
-              letterSpacing: 0.5,
-              color: Colors.white.withAlpha(200),
-            ),
-          ),
-        ],
-      );
-    }
-
-    // Asymmetric "speaking corner": the tucked corner points at the speaker.
-    final radius = isMe
-        ? const BorderRadius.only(
-            topLeft: Radius.circular(22),
-            topRight: Radius.circular(6),
-            bottomLeft: Radius.circular(22),
-            bottomRight: Radius.circular(22),
-          )
-        : const BorderRadius.only(
-            topLeft: Radius.circular(6),
-            topRight: Radius.circular(22),
-            bottomLeft: Radius.circular(22),
-            bottomRight: Radius.circular(22),
-          );
-
-    final bubble = Container(
-      padding: isImage
-          ? const EdgeInsets.all(4)
-          : const EdgeInsets.symmetric(horizontal: 15, vertical: 11),
-      constraints: BoxConstraints(
-          minWidth: 72,
-          maxWidth:
-              isImage ? 260 : MediaQuery.of(context).size.width * 0.68),
-      decoration: BoxDecoration(
-        // Outgoing bubbles get a subtle gradient + coloured lift; incoming
-        // stay airy outlines. Flat fills are what read as "amateur".
-        // Deleted messages opt out of all of it — they are absence, not content.
-        color: isDeleted ? Colors.transparent : (isMe ? null : bubbleBg),
-        gradient: isDeleted
-            ? null
-            : isMe
-            ? (viaAir
-                ? AppDepth.ember
-                : LinearGradient(
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                    colors: isDark
-                        // Deeper, not lifted: a filled bubble needs white
-                        // text at 4.5:1+, which #5C74FF could not carry.
-                        ? const [Color(0xFF4A5CE0), Color(0xFF3444C4)]
-                        : const [Color(0xFF4B63FF), AppColors.primary],
-                  ))
-            : null,
-        border: isDeleted
-            ? Border.all(
-                color: (isDark ? AppColors.darkTextMuted : AppColors.textMuted)
-                    .withValues(alpha: 0.35),
-                width: 1)
-            : bubbleBorder,
-        borderRadius: radius,
-        boxShadow: (isMe && !isDeleted)
-            ? AppDepth.soft(viaAir ? AppColors.coral : AppColors.primary,
-                opacity: isDark ? 0.30 : 0.22)
-            : null,
-      ),
-      child: bubbleContent,
-    );
-
-    if (isMe) {
-      return GestureDetector(
-        onLongPress: () => _showMessageMenu(context),
-        child: Padding(
-          padding: const EdgeInsets.only(bottom: 10, left: 64),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              bubble,
-              if (reactions.isNotEmpty) _reactionChips(isDark),
-              if (statusIcon != null) ...[
-                const SizedBox(height: 2),
-                statusIcon!,
-              ],
-              if (onRetry != null)
-                GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: onRetry,
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 6, 0, 10),
-                    child: Text(
-                      'Not delivered · Tap to retry',
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.error,
+              child: switch (message.type) {
+                'image' => ClipRRect(
+                    borderRadius: BorderRadius.circular(12),
+                    child: ChatPhoto(
+                        source: message.content, width: 250, height: 290),
+                  ),
+                'voice_note' => VoicePlayer(
+                    source: message.content,
+                    secsLabel: message.replySnippet ?? '',
+                  ),
+                _ => Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (message.replyToId != null && snippet != null)
+                        QuotedMessage(snippet, author: quotedAuthor),
+                      Text(
+                        isDeleted ? 'Message deleted' : message.content,
+                        style: TextStyle(
+                          fontSize: 15,
+                          height: 1.38,
+                          fontStyle: isDeleted ? FontStyle.italic : null,
+                          color: isDeleted
+                              ? (isDark
+                                  ? AppColors.darkTextMuted
+                                  : AppColors.textMuted)
+                              : (isDark
+                                  ? AppColors.darkTextPrimary
+                                  : AppColors.textPrimary),
+                        ),
                       ),
+                    ],
+                  ),
+              },
+            ),
+            if (reactions.isNotEmpty) _reactionChip(isDark),
+            if (onRetry != null)
+              GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: onRetry,
+                child: const Padding(
+                  padding: EdgeInsets.fromLTRB(16, 6, 0, 10),
+                  child: Text(
+                    'Not delivered · Tap to retry',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.error,
                     ),
                   ),
                 ),
-            ],
-          ),
-        ),
-      );
-    } else {
-      return GestureDetector(
-        onLongPress: () => _showMessageMenu(context),
-        child: Padding(
-          padding: const EdgeInsets.only(bottom: 10, right: 64),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              // No per-message avatar in 1:1 chats — the header already says
-              // who you're talking to; repeating it is visual noise.
-              Flexible(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    bubble,
-                    if (reactions.isNotEmpty) _reactionChips(isDark),
-                  ],
-                ),
               ),
-            ],
-          ),
+          ],
         ),
-      );
-    }
-  }
-
-  Widget _contactAvatarWidget(double size) {
-    final name = contactName ?? '?';
-    final initial = nameInitial(name);
-
-    Widget fallback = Container(
-      width: size,
-      height: size,
-      decoration: const BoxDecoration(color: _kAccent, shape: BoxShape.circle),
-      child: Center(
-        child: Text(
-          initial,
-          style: TextStyle(
-            color: Colors.white,
-            fontSize: size * 0.38,
-            fontWeight: FontWeight.w600,
-          ),
-        ),
-      ),
-    );
-
-    if (contactLocalPicPath != null) {
-      return ClipOval(
-        child: Image.file(
-          File(contactLocalPicPath!),
-          width: size,
-          height: size,
-          fit: BoxFit.cover,
-          errorBuilder: (_, __, ___) => fallback,
-        ),
-      );
-    }
-    if (contactPicUrl != null) {
-      return ClipOval(
-        child: CachedNetworkImage(
-          imageUrl: contactPicUrl!,
-          width: size,
-          height: size,
-          fit: BoxFit.cover,
-          errorWidget: (_, __, ___) => fallback,
-        ),
-      );
-    }
-    return fallback;
-  }
-
-  Widget _buildImageContent(BuildContext context) {
-    // Photos read as photos, not stamps: larger, portrait-friendly,
-    // asymmetric speaking-corner like text bubbles, time chip overlaid.
-    const w = 250.0;
-    const h = 300.0;
-    final radius = isMe
-        ? const BorderRadius.only(
-            topLeft: Radius.circular(18),
-            topRight: Radius.circular(4),
-            bottomLeft: Radius.circular(18),
-            bottomRight: Radius.circular(18),
-          )
-        : const BorderRadius.only(
-            topLeft: Radius.circular(4),
-            topRight: Radius.circular(18),
-            bottomLeft: Radius.circular(18),
-            bottomRight: Radius.circular(18),
-          );
-
-    final timeDt =
-        DateTime.fromMillisecondsSinceEpoch(message.timestamp * 1000);
-    final timeLabel = clockLabel(context, timeDt);
-
-    final image = ChatPhoto(source: message.content, width: w, height: h);
-
-    return ClipRRect(
-      borderRadius: radius,
-      child: Stack(
-        children: [
-          image,
-          Positioned(
-            right: 8,
-            bottom: 8,
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-              decoration: BoxDecoration(
-                color: Colors.black.withAlpha(110),
-                borderRadius: BorderRadius.circular(999),
-              ),
-              child: Text(
-                timeLabel,
-                style: const TextStyle(color: Colors.white, fontSize: 10.5),
-              ),
-            ),
-          ),
-        ],
       ),
     );
   }
 
-  Widget _reactionChips(bool isDark) {
-    return Padding(
-      padding: const EdgeInsets.only(top: 3),
+  Widget _reactionChip(bool isDark) {
+    final counts = <String, int>{};
+    for (final emoji in reactions) {
+      counts[emoji] = (counts[emoji] ?? 0) + 1;
+    }
+    return Transform.translate(
+      offset: const Offset(0, -4),
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+        margin: const EdgeInsets.symmetric(horizontal: 6),
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
         decoration: BoxDecoration(
-          color: isDark ? AppColors.darkCard : Colors.white,
+          color: isDark ? AppColors.darkCardHover : Colors.white,
           borderRadius: BorderRadius.circular(999),
-          border: Border.all(
-            color: AppColors.coral.withAlpha(120),
-            width: 1,
-          ),
+          boxShadow: const [
+            BoxShadow(
+                color: Color(0x26000000), blurRadius: 3, offset: Offset(0, 1)),
+          ],
         ),
         child: Text(
-          reactions.join(' '),
-          style: const TextStyle(fontSize: 13),
+          [for (final e in counts.entries) '${e.key} ${e.value}'].join('  '),
+          style: const TextStyle(fontSize: 12),
         ),
       ),
     );
   }
 
   void _showMessageMenu(BuildContext context) {
-    final hasText = message.content.isNotEmpty;
+    // A photo's content is a link and its key: not something to paste.
+    final hasText = message.type == 'text' &&
+        message.content != Message.deletedText;
     final isDark = Theme.of(context).brightness == Brightness.dark;
     showModalBottomSheet<void>(
       context: context,
@@ -1723,7 +1065,6 @@ class _Bubble extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             // Quick reactions
-            if (onReact != null)
               Padding(
                 padding: const EdgeInsets.fromLTRB(12, 14, 12, 4),
                 child: Row(
@@ -1733,7 +1074,7 @@ class _Bubble extends StatelessWidget {
                       GestureDetector(
                         onTap: () {
                           Navigator.pop(ctx);
-                          onReact!(e);
+                          onReact(e);
                         },
                         child: Container(
                           width: 48,
@@ -1751,13 +1092,12 @@ class _Bubble extends StatelessWidget {
                   ],
                 ),
               ),
-            if (onReply != null)
               ListTile(
                 leading: const Icon(Icons.reply_outlined),
                 title: const Text('Reply'),
                 onTap: () {
                   Navigator.pop(ctx);
-                  onReply!();
+                  onReply();
                 },
               ),
             if (hasText)
@@ -1769,16 +1109,15 @@ class _Bubble extends StatelessWidget {
                   Clipboard.setData(ClipboardData(text: message.content));
                 },
               ),
-            if (onDeleteForMe != null)
               ListTile(
                 leading: const Icon(Icons.delete_outline),
                 title: const Text('Delete for me'),
                 onTap: () {
                   Navigator.pop(ctx);
-                  onDeleteForMe!();
+                  onDeleteForMe();
                 },
               ),
-            if (isMe && onDeleteForEveryone != null)
+            if (isMe)
               ListTile(
                 leading: const Icon(Icons.delete_forever_outlined,
                     color: AppColors.error),
@@ -1786,7 +1125,7 @@ class _Bubble extends StatelessWidget {
                     style: TextStyle(color: AppColors.error)),
                 onTap: () {
                   Navigator.pop(ctx);
-                  onDeleteForEveryone!();
+                  onDeleteForEveryone();
                 },
               ),
             const SizedBox(height: 8),
@@ -1804,77 +1143,4 @@ class _RangeEvent {
   final bool entered;
   final int timestamp; // epoch seconds
   _RangeEvent({required this.entered, required this.timestamp});
-}
-
-/// Inline divider marking when the contact came into / left Bluetooth range.
-class _RangeDivider extends StatelessWidget {
-  final bool entered;
-  final String name;
-  final int timestamp;
-  const _RangeDivider({
-    required this.entered,
-    required this.name,
-    required this.timestamp,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final dt = DateTime.fromMillisecondsSinceEpoch(timestamp * 1000);
-    final time = clockLabel(context, dt);
-    final color = entered ? AppColors.coral : AppColors.textMuted;
-    final label = entered
-        ? '$name came into range · $time'
-        : 'left range · $time';
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 8),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Container(width: 36, height: 1, color: color.withAlpha(110)),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 10),
-            child: Text(
-              label.toUpperCase(),
-              style: TextStyle(
-                fontSize: 9,
-                letterSpacing: 1.1,
-                fontWeight: FontWeight.w800,
-                color: color,
-              ),
-            ),
-          ),
-          Container(width: 36, height: 1, color: color.withAlpha(110)),
-        ],
-      ),
-    );
-  }
-}
-
-/// Faint beacon rings rising from the bottom edge of the conversation —
-/// you are the beacon. Slightly stronger while the contact is in range.
-class _BeaconRingsPainter extends CustomPainter {
-  final bool isDark;
-  final bool inRange;
-  _BeaconRingsPainter({required this.isDark, required this.inRange});
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final center = Offset(size.width / 2, size.height + 140);
-    final boost = inRange ? 1.6 : 1.0;
-    final cobalt = (isDark ? AppColors.primaryDark : AppColors.primary)
-        .withAlpha((16 * boost).round());
-    final coral = AppColors.coral.withAlpha((20 * boost).round());
-
-    final paint = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1;
-
-    canvas.drawCircle(center, 190, paint..color = coral);
-    canvas.drawCircle(center, 260, paint..color = cobalt);
-    canvas.drawCircle(center, 330, paint..color = cobalt.withAlpha(10));
-  }
-
-  @override
-  bool shouldRepaint(_BeaconRingsPainter old) =>
-      old.isDark != isDark || old.inRange != inRange;
 }
