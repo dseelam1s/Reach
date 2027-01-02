@@ -8,9 +8,15 @@ name: iOS unsigned IPA (sideload test)
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, fix/p0-completion]
     paths:
       - ".github/workflows/ios-unsigned-ipa.yml"
+      - "mobile/tool/lab_main.dart"
+
+# A push to fix/p0-completion builds the lab test version (tool/lab_main.dart,
+# for Firebase Test Lab). Started by hand, or on main, it builds the real app.
+env:
+  LAB: ${{ github.event_name == 'push' && github.ref_name == 'fix/p0-completion' }}
 
 permissions:
   contents: write
@@ -147,7 +153,12 @@ jobs:
 
       - name: Build iOS release (no codesign)
         working-directory: mobile
-        run: flutter build ios --release --no-codesign
+        run: |
+          if [ "$LAB" = true ]; then
+            flutter build ios --release --no-codesign -t tool/lab_main.dart
+          else
+            flutter build ios --release --no-codesign
+          fi
 
       - name: Package unsigned IPA
         run: |
@@ -167,6 +178,12 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          if [ "$LAB" = true ]; then
+            gh release create "ios-lab-${{ github.run_number }}" Reach-unsigned.ipa \
+              --prerelease --title "Lab test build, not the app" \
+              --notes "For Firebase Test Lab only: it answers calls by itself. Built from ${{ github.sha }}."
+            exit 0
+          fi
           TAG="ios-test-${{ github.run_number }}"
           gh release create "$TAG" Reach-unsigned.ipa \
             --title "Reach unsigned iOS test build $TAG" \

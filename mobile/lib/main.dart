@@ -50,6 +50,9 @@ GroupService? _globalGroupService;
 CallService? _globalCallService;
 SignalingService? _globalSignalingService;
 
+/// Only for the lab test build, see tool/lab_main.dart.
+void Function(MessageService, CallService)? onServicesReady;
+
 /// Chat to open once the services are ready (app launched from a notification).
 String? _pendingChat;
 
@@ -692,6 +695,7 @@ class _AppInitializerState extends State<AppInitializer>
 
       // Show HomeScreen immediately — user sees the app right away
       if (mounted) setState(() => _isLoading = false);
+      onServicesReady?.call(messageService, callService);
       final pendingChat = _pendingChat;
       _pendingChat = null;
       if (pendingChat != null) {
