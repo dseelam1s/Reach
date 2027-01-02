@@ -4,6 +4,8 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:bitchat_messenger/core/theme.dart';
+import 'package:bitchat_messenger/core/widgets/chat_look.dart';
+import 'package:bitchat_messenger/core/widgets/look.dart';
 import 'package:bitchat_messenger/core/widgets/permission_ui.dart';
 import 'package:bitchat_messenger/features/campfire/services/campfire_service.dart';
 import 'package:bitchat_messenger/features/chat/services/message_service.dart';
@@ -122,8 +124,8 @@ class _CampfireScreenState extends State<CampfireScreen> {
   // ── The room ─────────────────────────────────────────────────────────────
 
   Widget _roomView(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
     final moments = fire.moments;
+    final people = fire.headcount;
 
     return Scaffold(
       appBar: AppBar(
@@ -132,198 +134,121 @@ class _CampfireScreenState extends State<CampfireScreen> {
             decoration: BoxDecoration(gradient: AppDepth.fireBar)),
         titleSpacing: 0,
         title: Row(children: [
-          const Text('🔥', style: TextStyle(fontSize: 22)),
-          const SizedBox(width: 8),
-          Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            const Text('Campfire',
-                style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
-            Text('${fire.headcount} around the fire · lit by ${fire.litBy}',
-                style: TextStyle(
-                    fontSize: 10.5,
-                    fontWeight: FontWeight.w700,
-                    color: Colors.white.withAlpha(230))),
-          ]),
+          const Text('🔥', style: TextStyle(fontSize: 24)),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('${fire.litBy}\'s campfire',
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                          fontSize: 17, fontWeight: FontWeight.w800)),
+                  Text(
+                      people == 1
+                          ? 'Only you so far · Bluetooth'
+                          : '$people people here · Bluetooth',
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                          fontSize: 12,
+                          letterSpacing: 0,
+                          fontWeight: FontWeight.w500,
+                          color: Color(0xE6FFFFFF))),
+                ]),
+          ),
         ]),
       ),
-      body: Column(children: [
-        Container(
-          width: double.infinity,
-          color: AppColors.coral.withAlpha(22),
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-          child: const Text(
-            '🔥 Burns when everyone leaves — nothing is saved',
-            style: TextStyle(fontSize: 11.5, color: AppColors.coral),
-            textAlign: TextAlign.center,
+      body: ChatGround(
+        child: Column(children: [
+          const NoticeBanner(
+            icon: Icons.lock_outline,
+            title: 'Only people at this fire can read this',
+            text: 'Encrypted for this group. It all burns when everyone '
+                'leaves.',
           ),
-        ),
-        Expanded(
-          child: ListView.builder(
-            controller: _scroll,
-            padding: const EdgeInsets.fromLTRB(12, 12, 12, 8),
-            itemCount: moments.length,
-            itemBuilder: (_, i) => _momentBubble(moments[i], isDark),
+          Expanded(
+            child: ListView.builder(
+              controller: _scroll,
+              padding: const EdgeInsets.fromLTRB(12, 12, 12, 8),
+              itemCount: moments.length,
+              itemBuilder: (_, i) => _momentBubble(moments[i]),
+            ),
           ),
-        ),
-        _composer(isDark),
-      ]),
-    );
-  }
-
-  Widget _momentBubble(FireMoment m, bool isDark) {
-    if (m.system) {
-      return Center(
-        child: Container(
-          margin: const EdgeInsets.symmetric(vertical: 6),
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-          decoration: BoxDecoration(
-            color: isDark ? AppColors.darkSurface : AppColors.surface,
-            borderRadius: BorderRadius.circular(999),
-          ),
-          child: Text(m.body,
-              style: TextStyle(
-                  fontSize: 10.5,
-                  color: isDark ? AppColors.darkTextMuted : AppColors.textMuted)),
-        ),
-      );
-    }
-    final mine = m.senderPubkey == widget.messageService.publicKey;
-    return Align(
-      alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
-      child: Container(
-        margin: const EdgeInsets.symmetric(vertical: 3),
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-        constraints: const BoxConstraints(maxWidth: 280),
-        decoration: BoxDecoration(
-          color: mine ? null : (isDark ? AppColors.darkCard : AppColors.card),
-          gradient: mine ? AppDepth.ember : null,
-          borderRadius: BorderRadius.circular(18),
-          boxShadow:
-              mine ? AppDepth.soft(AppColors.coral, opacity: 0.24) : null,
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            if (!mine)
-              Text(m.senderName,
-                  style: const TextStyle(
-                      fontSize: 10.5,
-                      fontWeight: FontWeight.w800,
-                      color: AppColors.coral)),
-            if (m.kind == 'photo' && m.photoBytes != null)
-              Padding(
-                padding: const EdgeInsets.only(top: 4),
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(10),
-                  child: Image.memory(m.photoBytes!,
-                      width: 210, fit: BoxFit.cover, gaplessPlayback: true),
-                ),
-              )
-            else
-              Text(m.body,
-                  style: TextStyle(
-                      fontSize: 14,
-                      color: mine
-                          ? Colors.white
-                          : (isDark
-                              ? AppColors.darkTextPrimary
-                              : AppColors.textPrimary))),
-            if (m.burnOnly)
-              Padding(
-                padding: const EdgeInsets.only(top: 3),
-                child: Text('🔥 burns with the fire',
-                    style: TextStyle(
-                        fontSize: 9.5,
-                        color: mine
-                            ? Colors.white70
-                            : (isDark
-                                ? AppColors.darkTextMuted
-                                : AppColors.textMuted))),
-              ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _composer(bool isDark) {
-    return Container(
-      color: isDark ? AppColors.darkSurface : Colors.white,
-      padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
-      child: SafeArea(
-        top: false,
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
           if (_burnOnly)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 6),
-              child: Text('🔥 This one burns with the fire — nobody can keep it',
-                  style: const TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
-                      color: AppColors.coral)),
-            ),
-          Row(children: [
-            IconButton(
-              onPressed: _sendingPhoto ? null : _sendPhoto,
-              tooltip: 'Share a photo to the fire',
-              icon: _sendingPhoto
-                  ? const SizedBox(
-                      width: 20,
-                      height: 20,
-                      child: CircularProgressIndicator(strokeWidth: 2))
-                  : Icon(Icons.add_photo_alternate_outlined,
-                      color:
-                          isDark ? AppColors.darkTextMuted : AppColors.textMuted),
-            ),
-            IconButton(
+            const ChatRemark('This one burns with the fire: nobody can keep it',
+                tone: Tone.amber, icon: Icons.local_fire_department),
+          MessageComposer(
+            controller: _textController,
+            hint: 'Message the fire…',
+            color: AppColors.fire,
+            onSend: _send,
+            onPhoto: _sendPhoto,
+            sendingPhoto: _sendingPhoto,
+            extra: IconButton(
               onPressed: () => setState(() => _burnOnly = !_burnOnly),
+              isSelected: _burnOnly,
               tooltip: 'Burns with the fire (can\'t be kept)',
               icon: Icon(
                 _burnOnly
                     ? Icons.local_fire_department
                     : Icons.local_fire_department_outlined,
-                color: _burnOnly
-                    ? AppColors.coral
-                    : (isDark ? AppColors.darkTextMuted : AppColors.textMuted),
+                color: _burnOnly ? Tone.amber.text(context) : null,
               ),
             ),
-            Expanded(
-              child: Container(
-                decoration: BoxDecoration(
-                  color: isDark ? AppColors.darkInputBg : AppColors.inputBg,
-                  borderRadius: BorderRadius.circular(24),
-                ),
-                child: TextField(
-                  controller: _textController,
-                  minLines: 1,
-                  maxLines: 4,
-                  decoration: const InputDecoration(
-                    hintText: 'Say it to the fire…',
-                    border: InputBorder.none,
-                    filled: false,
-                    contentPadding:
-                        EdgeInsets.symmetric(horizontal: 16, vertical: 11),
-                  ),
-                  onSubmitted: (_) => _send(),
-                ),
-              ),
-            ),
-            const SizedBox(width: 8),
-            GestureDetector(
-              onTap: _send,
-              child: Container(
-                width: 46,
-                height: 46,
-                decoration: BoxDecoration(
-                  gradient: AppDepth.ember,
-                  shape: BoxShape.circle,
-                  boxShadow: AppDepth.lift(AppColors.coral),
-                ),
-                child:
-                    const Icon(Icons.send_rounded, color: Colors.white, size: 22),
-              ),
-            ),
-          ]),
+          ),
         ]),
+      ),
+    );
+  }
+
+  Widget _momentBubble(FireMoment m) {
+    if (m.system) return ChatRemark(m.body);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final mine = m.senderPubkey == widget.messageService.publicKey;
+    final photo = m.kind == 'photo' ? m.photoBytes : null;
+    final bubble = ChatBubble(
+      isMe: mine,
+      isPhoto: photo != null,
+      // No ticks: the fire doesn't tell who got it.
+      footer: BubbleFooter(timestamp: m.tsMs ~/ 1000),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (!mine)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 2),
+              child: Text(m.senderName,
+                  style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w800,
+                      color: personTextColor(m.senderPubkey, isDark: isDark))),
+            ),
+          if (photo != null)
+            ClipRRect(
+              borderRadius: BorderRadius.circular(12),
+              child: Image.memory(photo,
+                  width: 210, fit: BoxFit.cover, gaplessPlayback: true),
+            )
+          else
+            Text(m.body, style: const TextStyle(fontSize: 15, height: 1.4)),
+          if (m.burnOnly)
+            Padding(
+              padding: const EdgeInsets.only(top: 3),
+              child: Text('🔥 burns with the fire',
+                  style: TextStyle(
+                      fontSize: 11,
+                      color: isDark
+                          ? AppColors.darkTextMuted
+                          : AppColors.textSecondary)),
+            ),
+        ],
+      ),
+    );
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Align(
+        alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
+        child: bubble,
       ),
     );
   }
@@ -337,7 +262,7 @@ class _CampfireScreenState extends State<CampfireScreen> {
     final gifted = 0; // photos/gifts land in a later version
 
     return Scaffold(
-      backgroundColor: const Color(0xFF14183C),
+      backgroundColor: const Color(0xFF2A1208),
       body: SafeArea(
         child: Column(children: [
           const Spacer(flex: 2),
@@ -355,7 +280,7 @@ class _CampfireScreenState extends State<CampfireScreen> {
             '${gifted > 0 ? '\n$gifted gifted to everyone' : ''}\nAll of it is gone — except one thing you choose.',
             textAlign: TextAlign.center,
             style: const TextStyle(
-                fontSize: 12.5, height: 1.6, color: Color(0xFF9AA3C8)),
+                fontSize: 12.5, height: 1.6, color: Color(0xFFD6BFAF)),
           ),
           const Spacer(),
           if (!_emberKept && keepable.isNotEmpty) ...[
@@ -364,7 +289,7 @@ class _CampfireScreenState extends State<CampfireScreen> {
                     fontSize: 10.5,
                     letterSpacing: 3,
                     fontWeight: FontWeight.w800,
-                    color: Color(0xFFFF8A6E))),
+                    color: Color(0xFFFDBA74))),
             const SizedBox(height: 12),
             SizedBox(
               height: 110,
@@ -382,16 +307,16 @@ class _CampfireScreenState extends State<CampfireScreen> {
                       width: 150,
                       padding: const EdgeInsets.all(12),
                       decoration: BoxDecoration(
-                        color: const Color(0xFF1D2247),
+                        color: const Color(0xFF431D0E),
                         borderRadius: BorderRadius.circular(18),
                         border: Border.all(
                           color: picked
-                              ? AppColors.coral
-                              : const Color(0xFF2B3055),
+                              ? AppColors.fire
+                              : const Color(0xFF6B3A22),
                           width: picked ? 2 : 1,
                         ),
                         boxShadow: picked
-                            ? AppDepth.lift(AppColors.coral)
+                            ? AppDepth.lift(AppColors.fire)
                             : null,
                       ),
                       child: Column(
@@ -401,7 +326,7 @@ class _CampfireScreenState extends State<CampfireScreen> {
                               style: const TextStyle(
                                   fontSize: 10.5,
                                   fontWeight: FontWeight.w800,
-                                  color: Color(0xFFFF8A6E))),
+                                  color: Color(0xFFFDBA74))),
                           const SizedBox(height: 4),
                           Expanded(
                             child: (m.kind == 'photo' && m.photoBytes != null)
@@ -433,7 +358,7 @@ class _CampfireScreenState extends State<CampfireScreen> {
                 width: double.infinity,
                 child: FilledButton(
                   style: FilledButton.styleFrom(
-                      backgroundColor: AppColors.coral,
+                      backgroundColor: AppColors.fire,
                       padding: const EdgeInsets.symmetric(vertical: 14)),
                   onPressed: _pickedEmber == null
                       ? null
@@ -452,11 +377,11 @@ class _CampfireScreenState extends State<CampfireScreen> {
                 Navigator.pop(context);
               },
               child: const Text('or let it all burn ›',
-                  style: TextStyle(fontSize: 12, color: Color(0xFF9AA3C8))),
+                  style: TextStyle(fontSize: 12, color: Color(0xFFD6BFAF))),
             ),
           ] else ...[
             if (_emberKept) ...[
-              const Icon(Icons.check_circle, color: Color(0xFFFF8A6E), size: 30),
+              const Icon(Icons.check_circle, color: Color(0xFFFDBA74), size: 30),
               const SizedBox(height: 8),
               const Text('Kept. Find it on your Ember shelf.',
                   style: TextStyle(fontSize: 13, color: Colors.white)),
@@ -465,7 +390,7 @@ class _CampfireScreenState extends State<CampfireScreen> {
               const Padding(
                 padding: EdgeInsets.only(bottom: 18),
                 child: Text('Nothing was keepable — the whole night was ash 🌙',
-                    style: TextStyle(fontSize: 12.5, color: Color(0xFF9AA3C8))),
+                    style: TextStyle(fontSize: 12.5, color: Color(0xFFD6BFAF))),
               ),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 24),
@@ -474,7 +399,7 @@ class _CampfireScreenState extends State<CampfireScreen> {
                   child: OutlinedButton.icon(
                     style: OutlinedButton.styleFrom(
                         foregroundColor: Colors.white,
-                        side: const BorderSide(color: Color(0xFF2B3055))),
+                        side: const BorderSide(color: Color(0xFF6B3A22))),
                     onPressed: () {
                       Navigator.push(
                         context,

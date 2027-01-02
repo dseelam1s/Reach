@@ -91,7 +91,7 @@ class _EmberShelfScreenState extends State<EmberShelfScreen> {
                         width: 8,
                         height: 8,
                         decoration: const BoxDecoration(
-                            color: AppColors.coral, shape: BoxShape.circle),
+                            color: AppColors.fire, shape: BoxShape.circle),
                       ),
                       const SizedBox(width: 6),
                       Text(_dateLabel((e['burnedAt'] as int?) ?? 0),

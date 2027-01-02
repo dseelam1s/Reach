@@ -4,12 +4,10 @@ import 'package:google_fonts/google_fonts.dart';
 
 class AppColors {
   // Colours follow design/wireframes.html.
-  // ── Accent (Reach blue; coral for presence/nearby) ───────────────────────
+  // ── Accent (Reach blue) ───────────────────────
   static const Color primary     = Color(0xFF0B63E5);  // light mode
   static const Color primaryDark = Color(0xFF2F7BF0);  // lifted — dark mode
   static const Color primaryDeep = Color(0xFF0A4FC0);  // dark-mode top bars
-  static const Color coral       = Color(0xFFFF5C39);  // nearby / BLE presence
-  static const Color coralSoft   = Color(0xFFFF8A6E);
 
   // ── Legacy aliases (existing screens compile unchanged) ───────────────────
   static const Color teal      = primary;
@@ -66,8 +64,6 @@ class AppColors {
   static const Color offline    = Color(0xFF8494AD);
   static const Color delivered  = primary;
   static const Color error      = Color(0xFFDC2626);
-  static const Color signal     = coral;      // BLE / nearby presence
-  static const Color signalSoft = coralSoft;
 }
 
 /// Depth, gradients and motion — the tokens that separate a designed app
@@ -93,20 +89,6 @@ class AppDepth {
           spreadRadius: -2,
         ),
       ];
-
-  /// Hero gradient for the brand mark / primary surfaces.
-  static const LinearGradient cobalt = LinearGradient(
-    begin: Alignment.topLeft,
-    end: Alignment.bottomRight,
-    colors: [Color(0xFF3B82F6), AppColors.primary],
-  );
-
-  /// Presence gradient — the warm one, for anything "near you".
-  static const LinearGradient ember = LinearGradient(
-    begin: Alignment.topLeft,
-    end: Alignment.bottomRight,
-    colors: [AppColors.coralSoft, AppColors.coral],
-  );
 
   /// Campfire top bar.
   static const LinearGradient fireBar = LinearGradient(
@@ -191,7 +173,7 @@ class AppTheme {
       colorScheme: ColorScheme(
         brightness: brightness,
         primary: primaryColor,
-        onPrimary: Colors.white,  // cobalt carries white text in both themes
+        onPrimary: Colors.white,  // blue carries white text in both themes
         secondary: AppColors.error,
         onSecondary: Colors.white,
         surface: surface,
@@ -353,7 +335,7 @@ class AppTheme {
           fontSize: 13.5,
           fontWeight: FontWeight.w600,
         ),
-        actionTextColor: AppColors.coralSoft,
+        actionTextColor: const Color(0xFF93C5FD),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         behavior: SnackBarBehavior.floating,
         insetPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),

@@ -108,10 +108,20 @@ if a decision is needed.
   - [x] One-to-one chat, online and offline (banner, waiting bubbles)
   - [x] Group chat ("Delivered to 4 of 6" only if the server really counts it)
   - [x] Radar
-  - [ ] Clink (the matching code needs new logic: ask first)
-  - [ ] Campfire room
+  - [x] Clink (the matching code needs new logic: ask first)
+  - [x] Campfire room
   - [ ] Calls: incoming, voice and video
   - [ ] Profile and settings, blocked people
   - [ ] Onboarding
+- [ ] Calls: a short connection drop ends the call at once and gives no
+  reason. Say "Reconnecting…", wait for it to come back, and say why a call
+  ended.
+- [ ] Calls: the call setup passes through the server unsealed, so the server
+  could in theory listen in. Seal it with the other person's key, as messages
+  are; only then may the call screen say "End-to-end encrypted".
+- [ ] **Waiting for Durgareddy's decision** — Clink: the wireframe shows a
+  six-digit code to compare on both phones before connecting. Today the tap
+  itself connects, with 5 seconds to undo. Add the code (safer, one more
+  step) or keep the tap (faster)?
 - [ ] Real-phone test fixes: whatever the two-iPhone mesh test finds
   (Durgareddy will paste results)

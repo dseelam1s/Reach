@@ -119,7 +119,7 @@ class _CreateGroupScreenState extends State<CreateGroupScreen> {
             ),
             secondary: Icon(
               _membersVisible ? Icons.visibility_outlined : Icons.visibility_off_outlined,
-              color: _membersVisible ? AppColors.primary : AppColors.coral,
+              color: _membersVisible ? AppColors.primary : AppColors.fire,
             ),
           ),
           SwitchListTile(
@@ -135,7 +135,7 @@ class _CreateGroupScreenState extends State<CreateGroupScreen> {
             ),
             secondary: Icon(
               _membersCanMessage ? Icons.forum_outlined : Icons.campaign_outlined,
-              color: _membersCanMessage ? AppColors.primary : AppColors.coral,
+              color: _membersCanMessage ? AppColors.primary : AppColors.fire,
             ),
           ),
           const Divider(height: 1),

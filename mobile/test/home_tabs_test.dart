@@ -196,7 +196,7 @@ void main() {
       expect(find.text('3 around the fire · lit by Ravi'), findsOneWidget);
       await tester.tap(find.text('Open campfire'));
       await tester.pumpAndSettle();
-      expect(find.text('Say it to the fire…'), findsOneWidget);
+      expect(find.text('Message the fire…'), findsOneWidget);
     });
 
     testWidgets('shows the fires in range', (tester) async {

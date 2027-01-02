@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:bitchat_messenger/core/theme.dart';
+import 'package:bitchat_messenger/core/widgets/look.dart';
 import 'package:bitchat_messenger/features/campfire/screens/campfire_screen.dart';
 import 'package:bitchat_messenger/features/campfire/services/campfire_service.dart';
 import 'package:bitchat_messenger/features/chat/services/message_service.dart';
@@ -91,20 +92,7 @@ void showFlameSheet(BuildContext context, CampfireService fire,
                 fontSize: 12,
                 color: isDark ? AppColors.darkTextMuted : AppColors.textMuted)),
         const SizedBox(height: 12),
-        Container(
-          width: double.infinity,
-          padding: const EdgeInsets.symmetric(vertical: 8),
-          decoration: BoxDecoration(
-            color: AppColors.coral.withAlpha(22),
-            borderRadius: BorderRadius.circular(10),
-          ),
-          child: const Text('You\'re close enough to join',
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                  color: AppColors.coral)),
-        ),
+        const Pill('You\'re close enough to join', tone: Tone.amber),
         const SizedBox(height: 14),
         Row(children: [
           Expanded(

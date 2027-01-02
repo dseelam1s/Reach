@@ -41,7 +41,7 @@ class DemoData {
     }
 
     final messages = [
-      // Meera — fresh, unread, mixed transports (shows coral air bubbles)
+      // Meera — fresh, unread, mixed transports
       m(meera, 'wya? we\'re near the food stalls', 34),
       m(meera, 'network is DEAD here btw', 33),
       m(meera, 'we don\'t need it, check your radar', 32, fromMe: true, transport: 'bitchat', status: 'sent'),

@@ -103,6 +103,8 @@ class FakeMessages implements MessageService {
   Map<String, String> nearbyDeviceNames = {};
   @override
   bool hasInternet = true;
+  @override
+  void Function(Message)? onClinkSignal;
 
   @override
   DatabaseService get dbService => db;

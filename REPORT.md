@@ -103,3 +103,16 @@ real phone unless it says so.
   measure distance honestly.
 - The fire button is gone from the top bar (Campfire has its own tab). Fires
   nearby still show on the radar.
+
+## New look 5: Clink and the campfire
+
+- Clink: two leaning phones with a star, "Clink to connect", a card with the
+  person's name when exactly one is near (with more, only the tap can tell),
+  "Not now". The code to compare isn't there: it needs new logic and a
+  decision, see TASKS.md.
+- Campfire: brown top bar with the number of people, a banner saying who can
+  read it, chat bubbles with coloured names and times, brown send button.
+  Not shown: a countdown (a fire has no end time, it burns when everyone
+  leaves) and ticks (nobody confirms a message at a fire).
+- The old coral colour is gone from the whole app. Nearby is blue, fires are
+  brown and amber.
