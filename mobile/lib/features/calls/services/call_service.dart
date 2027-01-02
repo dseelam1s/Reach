@@ -719,7 +719,11 @@ class CallService {
   // ── Dropped connection ───────────────────────────────────────────────────
 
   /// How long a dropped call may take to come back.
-  static const reconnectFor = Duration(seconds: 30);
+  static const reconnectFor = Duration(seconds: 45);
+
+  /// A new try cancels the one before, so each gets time to succeed. On a slow
+  /// phone or network, the answer alone can take several seconds.
+  static const _tryFor = Duration(seconds: 10);
   Timer? _giveUpTimer;
   Timer? _restartTimer;
   int _restarts = 0;
@@ -737,12 +741,36 @@ class CallService {
     // the two phones have to tell each other their new addresses. Only the
     // caller starts that, so that they don't both do it at once.
     if (call.direction != CallDirection.outgoing) return;
-    void tryAgain() {
-      _restartTimer = Timer(const Duration(seconds: 5), tryAgain);
-      _restartConnection(call);
-    }
+    _restartTimer = Timer(const Duration(seconds: 2), () => _tryRestart(call));
+  }
 
-    _restartTimer = Timer(const Duration(seconds: 2), tryAgain);
+  /// Caller only: starts a try now, and the next one if this doesn't help.
+  void _tryRestart(CallSession call) {
+    _restartTimer?.cancel();
+    if (call.reconnecting) {
+      _restartTimer = Timer(
+          _signalingService.isConnected ? _tryFor : const Duration(seconds: 2),
+          () => _tryRestart(call));
+    }
+    _restartConnection(call);
+  }
+
+  /// The line to the server is back. Tries made while it was gone never
+  /// arrived, so don't wait for the next one.
+  void serverBack() {
+    final call = _currentCall;
+    if (call == null || !call.reconnecting) return;
+    if (call.direction == CallDirection.outgoing) {
+      _tryRestart(call);
+    } else {
+      _sendSignal(call.remotePubkey, {
+        '__type': 'call_restart',
+        'callId': call.callId,
+        'attempt': 0,
+        'sdp': '',
+        'sdpType': 'ready', // the caller can try again now
+      });
+    }
   }
 
   void _connectionBack(CallSession call) {
@@ -791,6 +819,10 @@ class CallService {
         pc == null ||
         call.callId != callId ||
         call.state != CallState.connected) {
+      return;
+    }
+    if (sdpType == 'ready') {
+      if (call.direction == CallDirection.outgoing) _tryRestart(call);
       return;
     }
     final isOffer = sdpType == 'offer';

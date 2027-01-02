@@ -276,3 +276,11 @@ with the new app, over the live server. Still going on.
   only after the other phone reconnected or Reach was restarted. Ticks had the
   same gap. Needs the server to be deployed.
 - Fixed: unreadable clock and battery on Profile; cut-off subtitle on Radar.
+- Works: photo (about 6 seconds), voice note recorded, sent and played, voice
+  call connects, and the web-route message did arrive after a restart.
+- **Found and fixed: a call didn't survive 23 seconds without internet.** One phone
+  had it back just as the other gave up. The caller started a new try every 5
+  seconds, which cancels the one before, so a slower phone could never answer in
+  time. Now each try gets 10 seconds, the phone that was away asks for a new one
+  as soon as it is back, and the limit is 45 seconds instead of 30. Tested with
+  pretend phones; the repeat on the Realme is still to come.

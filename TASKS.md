@@ -92,6 +92,8 @@ if a decision is needed.
 - [x] A phone that is connected hears at once about a message or tick sent over
   the web route, as happens just after the other phone comes back online
 - [x] Profile: the clock and battery are readable; Radar's subtitle fits
+- [x] A dropped call gets a fair chance to come back: up to 45 seconds, each try
+  has time to finish, and the phone that was away asks for a new one at once
 
 ## Next, in order
 

@@ -571,6 +571,7 @@ class _AppInitializerState extends State<AppInitializer>
       // socket was down — a silently-dead socket can miss live fan-outs.
       signalingService.onConnected = () {
         callService.refreshIceServers();
+        callService.serverBack();
         messageService.fetchMissedServerMessages();
         messageService.retryPendingMessages();
       };

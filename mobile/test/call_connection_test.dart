@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:fake_async/fake_async.dart';
@@ -20,8 +21,12 @@ class _Socket implements SignalingService {
   _Socket(this.from);
   final String from;
   late CallService other;
+  bool Function() otherIsOnline = () => true;
   final sent = <String>[];
   final payloads = <Map<String, dynamic>>[];
+
+  /// How long the other phone and the network take.
+  Duration delay = Duration.zero;
 
   /// A server that changes what it passes on.
   Map<String, dynamic> Function(Map<String, dynamic>) server = (p) => p;
@@ -32,7 +37,13 @@ class _Socket implements SignalingService {
     if (!isConnected) return false;
     sent.add(payload['__type'] as String);
     payloads.add(payload);
-    other.handleSignal(server({...payload, 'senderPubkey': from}));
+    void deliver() {
+      // The server forgets it if the other phone isn't connected.
+      if (!otherIsOnline()) return;
+      other.handleSignal(server({...payload, 'senderPubkey': from}));
+    }
+
+    delay == Duration.zero ? deliver() : Timer(delay, deliver);
     return true;
   }
 
@@ -226,10 +237,48 @@ void main() {
     });
   });
 
+  test('the phone that was away says so, and the caller tries at once', () {
+    inACall((time) {
+      asha.socket.otherIsOnline = () => ravi.socket.isConnected;
+      ravi.socket.isConnected = false;
+      asha.connection.onConnectionState!(_dropped);
+      ravi.connection.onConnectionState!(_dropped);
+      time.elapse(const Duration(seconds: 23)); // tries at 2, 12 and 22
+      expect(ravi.connection.remote, ['offer1']);
+      ravi.socket.isConnected = true;
+      ravi.calls.serverBack();
+      time.elapse(const Duration(seconds: 1));
+      expect(ravi.connection.remote, hasLength(2));
+      expect(asha.connection.remote.last, 're:${ravi.connection.remote.last}');
+      expect(ravi.connection.offers, isEmpty);
+    });
+  });
+
+  test('a slow answer still counts', () {
+    inACall((time) {
+      // Seen on a real phone: more than five seconds there and back.
+      asha.socket.delay = ravi.socket.delay = const Duration(seconds: 4);
+      asha.connection.onConnectionState!(_dropped);
+      ravi.connection.onConnectionState!(_dropped);
+      time.elapse(const Duration(seconds: 11));
+      expect(asha.connection.remote, ['re:offer1', 're:offer2']);
+    });
+  });
+
+  test('without a dropped call, a new server connection changes nothing', () {
+    inACall((time) {
+      asha.calls.serverBack();
+      ravi.calls.serverBack();
+      time.elapse(const Duration(seconds: 20));
+      expect(asha.connection.offers, hasLength(1));
+      expect(ravi.socket.sent, isNot(contains('call_restart')));
+    });
+  });
+
   test('if it stays away the call ends, once, with the reason', () {
     inACall((time) {
       asha.connection.onConnectionState!(_dropped);
-      time.elapse(const Duration(seconds: 29));
+      time.elapse(const Duration(seconds: 44));
       expect(asha.calls.currentCall, isNotNull);
       time.elapse(const Duration(seconds: 1));
       expect(asha.seen!.state, CallState.ended);
