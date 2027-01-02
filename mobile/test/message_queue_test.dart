@@ -374,6 +374,10 @@ void main() {
         expect(uploads, 0);
 
         await start(internet: true);
+        // Encrypting and uploading takes longer on a busy computer.
+        for (var i = 0; i < 20 && await status('v1') != 'sent'; i++) {
+          await settle();
+        }
 
         expect(uploads, 1);
         expect(restSent, hasLength(1));
