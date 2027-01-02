@@ -4,9 +4,11 @@ from xml.sax.saxutils import escape
 
 from botocore.awsrequest import AWSResponse
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.test import TestCase, override_settings
+from django.test import SimpleTestCase, TestCase, override_settings
 
+from apps import s3
 from bitchat.models import BitChatIdentity
+from bitchat_api.settings import _pasted
 
 from .helpers import ALICE, BOB, client_for, make_user
 
@@ -52,6 +54,21 @@ class FakeS3:
                 str(len(keys) > 2).lower(),
                 ''.join(f'<Contents><Key>{escape(k)}</Key></Contents>' for k in keys[:2])).encode()
         return AWSResponse(request.url, 200, {}, _Raw(body))
+
+
+class PastedKeyTests(SimpleTestCase):
+    def test_spaces_and_quotes_around_a_pasted_key_are_dropped(self):
+        for pasted in ('K005/a+b', ' K005/a+b\n', '"K005/a+b"', "'K005/a+b' "):
+            with patch.dict('os.environ', S3_SECRET_KEY=pasted):
+                self.assertEqual(_pasted('S3_SECRET_KEY'), 'K005/a+b')
+
+    def test_the_log_shows_lengths_but_not_the_keys(self):
+        s3._make_storage.cache_clear()
+        self.addCleanup(s3._make_storage.cache_clear)
+        with self.assertLogs('apps.s3', 'WARNING') as log:
+            s3._make_storage('https://s3.test', 'reach', 'my-id', 'very-secret', 'auto')
+        self.assertIn('key ID has 5 characters, secret key has 11', log.output[0])
+        self.assertNotIn('very-secret', log.output[0])
 
 
 @override_settings(**S3)

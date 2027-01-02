@@ -236,3 +236,12 @@ Not merged to `main`: that waits for the phone test and approval.
   "SignatureDoesNotMatch", so `S3_SECRET_KEY` doesn't belong to that key ID. The
   signing is done by Amazon's own library, with the right region.
 - Left behind: a second empty "storage test" account on the test server.
+
+## Live file storage, third check (Jan 1, 2027)
+
+- With another new key (its ID ends in 000003) everything fails as before:
+  Backblaze answers "SignatureDoesNotMatch", so the secret key isn't right.
+- The server now ignores spaces, line breaks and quotes around the pasted storage
+  settings, and logs how long both keys are (never the keys). If one of those was
+  the cause, this fixes it; if not, the log shows whether a key was cut off.
+- Left behind: a third empty "storage test" account on the test server.

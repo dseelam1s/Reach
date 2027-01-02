@@ -167,11 +167,16 @@ DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 # ── S3-compatible file storage (AWS S3, Cloudflare R2, Backblaze B2, MinIO) ───
 # Used when the bucket and both keys are set. Keep the bucket private.
 # S3_ENDPOINT_URL stays empty for AWS itself.
-S3_ENDPOINT_URL = config('S3_ENDPOINT_URL', default='')
-S3_BUCKET       = config('S3_BUCKET',       default='')
-S3_ACCESS_KEY   = config('S3_ACCESS_KEY',   default='')
-S3_SECRET_KEY   = config('S3_SECRET_KEY',   default='')
-S3_REGION       = config('S3_REGION',       default='') or 'us-east-1'
+def _pasted(name):
+    """Without the spaces, line breaks or quotes that copying can bring along."""
+    return config(name, default='').strip().strip('"\'').strip()
+
+
+S3_ENDPOINT_URL = _pasted('S3_ENDPOINT_URL')
+S3_BUCKET       = _pasted('S3_BUCKET')
+S3_ACCESS_KEY   = _pasted('S3_ACCESS_KEY')
+S3_SECRET_KEY   = _pasted('S3_SECRET_KEY')
+S3_REGION       = _pasted('S3_REGION') or 'us-east-1'
 
 # ── Cloudinary (file storage for images, audio, profile pictures) ─────────────
 # Set these three env vars in Render dashboard (or .env for local dev).

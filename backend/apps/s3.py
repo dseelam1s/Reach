@@ -3,6 +3,7 @@
 The bucket stays private. Messages and profiles hold a permanent address on
 this server, which forwards to a signed address that soon expires.
 """
+import logging
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from functools import lru_cache
@@ -12,6 +13,8 @@ from django.core.files.base import ContentFile
 from django.http import HttpResponse, HttpResponseRedirect
 from django.urls import reverse
 from django.views.decorators.http import require_safe
+
+logger = logging.getLogger(__name__)
 
 _ROOT = 'bitchat'
 _LINK_SECONDS = 3600
@@ -30,6 +33,9 @@ def _storage():
 def _make_storage(endpoint, bucket, access_key, secret_key, region):
     from botocore.config import Config
     from storages.backends.s3 import S3Storage
+    # Shows a key that was cut off or mixed up, without showing the key.
+    logger.warning('File storage: key ID has %d characters, secret key has %d',
+                   len(access_key), len(secret_key))
     return S3Storage(
         endpoint_url=endpoint or None,
         bucket_name=bucket,
