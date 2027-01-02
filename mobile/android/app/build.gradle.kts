@@ -3,7 +3,7 @@ plugins {
     id("kotlin-android")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
-    id("com.google.gms.google-services")
+    id("com.google.gms.google-services") apply false
 }
 
 import java.util.Properties
@@ -13,6 +13,13 @@ val keystoreProperties = Properties()
 val keystorePropertiesFile = rootProject.file("key.properties")
 if (keystorePropertiesFile.exists()) {
     keystoreProperties.load(FileInputStream(keystorePropertiesFile))
+}
+
+// The Firebase file is private and not in git. Without it a debug build still
+// works, with push off. A release build must have it, so it fails instead.
+if (file("google-services.json").exists() ||
+    gradle.startParameter.taskNames.any { it.contains("release", ignoreCase = true) }) {
+    apply(plugin = "com.google.gms.google-services")
 }
 
 android {

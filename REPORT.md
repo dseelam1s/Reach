@@ -245,3 +245,10 @@ Not merged to `main`: that waits for the phone test and approval.
   settings, and logs how long both keys are (never the keys). If one of those was
   the cause, this fixes it; if not, the log shows whether a key was cut off.
 - Left behind: a third empty "storage test" account on the test server.
+
+## Android test build without the Firebase file
+
+- A debug build no longer needs the private `google-services.json`; push is off
+  in it. A release build without the file still fails on purpose.
+- Built on this laptop: `mobile/build/app/outputs/flutter-apk/app-debug.apk`
+  (64-bit phones). Not installed on a phone yet.
