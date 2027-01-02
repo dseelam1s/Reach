@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:bitchat_messenger/core/labels.dart';
 import 'package:bitchat_messenger/core/theme.dart';
 import 'package:bitchat_messenger/core/widgets/permission_ui.dart';
 import 'package:bitchat_messenger/core/server_service.dart';
@@ -816,7 +817,7 @@ class _RadarScreenState extends State<RadarScreen>
               ),
               const SizedBox(height: 3),
               Text(
-                peer.name.length > 12 ? '${peer.name.substring(0, 11)}…' : peer.name,
+                shorten(peer.name, 11),
                 style: TextStyle(
                   fontSize: 10.5,
                   fontWeight: FontWeight.w600,
@@ -1049,7 +1050,7 @@ class _RadarSearchSheetState extends State<_RadarSearchSheet> {
                         leading: CircleAvatar(
                           backgroundColor: AppColors.primary,
                           child: Text(
-                            label.isNotEmpty ? label[0].toUpperCase() : '?',
+                            nameInitial(label),
                             style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700),
                           ),
                         ),

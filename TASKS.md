@@ -65,19 +65,25 @@ if a decision is needed.
   sender; campfire texts can't be passed on under another name
 - [x] A new phone can't replace the contacts backup before it has been
   restored; editing and removing contacts is backed up too
+- [x] Found on a real Android phone: keyboard hid the newest messages, old
+  messages jumped or couldn't be opened, a new name never reached the server,
+  replies to voice notes showed their link, mixed 12/24 hour times, "BitChat"
+  in the permanent notification, chats included in Google's phone backup
 
 ## Next, in order
 
+- [ ] Live server: file storage refuses everything, so photos, voice notes and
+  profile pictures fail (found Jan 1, 2027). Check the `CLOUDINARY_*` values
+  on Render, or do the S3 task below; then delete a test account to check
 - [ ] Create the S3 bucket (in Venkateswara's name), set the `S3_*` values on
   Render, then send a photo and a voice note between two phones
 - [ ] Call relay (TURN) username and password are in the app's source: get
   new ones and hand them out from the server instead
 - [ ] iPhone: unsent and Bluetooth photos are saved with their full path,
   which changes when the app is updated; save only the file name
-- [ ] Android may copy the app's data, readable chats included, to the owner's
-  Google backup (`allowBackup` isn't set); decide what to leave out
-- [ ] Android's permanent mesh notification still says "BitChat"; rename
-  it to Reach
+- [ ] Decide: if Android can't read the account key once, the storage library
+  deletes it (`resetOnError`), and with no backup the account is lost. Keeping
+  it means showing an error and letting the person retry
 - [ ] iPhone: move AppDelegate to Apple's scene lifecycle before the build
   machine switches to Xcode 27, where apps without it may not launch
 - [ ] Real-phone test fixes: whatever the two-iPhone mesh test finds

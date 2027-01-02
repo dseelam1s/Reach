@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io' as dart_io;
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import 'package:bitchat_messenger/core/labels.dart';
 import 'package:bitchat_messenger/core/theme.dart';
 import 'package:bitchat_messenger/features/calls/models/call_log.dart';
 import 'package:bitchat_messenger/features/contacts/models/contact.dart';
@@ -471,7 +472,7 @@ class _RecentsTabState extends State<_RecentsTab> {
             itemCount: _logs.length,
             separatorBuilder: (_, __) => const Padding(
               padding: EdgeInsets.symmetric(horizontal: 20),
-              child: Divider(height: 1, color: AppColors.divider),
+              child: Divider(height: 1),
             ),
             itemBuilder: (_, i) => _buildLogTile(_logs[i]),
           );
@@ -597,19 +598,7 @@ class _RecentsTabState extends State<_RecentsTab> {
     return s == 0 ? '${m}m' : '${m}m ${s}s';
   }
 
-  String _formatTime(DateTime dt) {
-    final now = DateTime.now();
-    final diff = now.difference(dt);
-    if (diff.inDays == 0) {
-      return '${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}';
-    }
-    if (diff.inDays == 1) return 'Yesterday';
-    if (diff.inDays < 7) {
-      const days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-      return days[dt.weekday - 1];
-    }
-    return '${dt.day}/${dt.month}';
-  }
+  String _formatTime(DateTime dt) => listTimeLabel(context, dt);
 }
 
 // ── Contacts Tab ─────────────────────────────────────────────────────────────
@@ -985,7 +974,7 @@ class _ContactsTabState extends State<_ContactsTab> {
                     itemCount: _filtered.length,
                     separatorBuilder: (_, __) => const Padding(
                       padding: EdgeInsets.only(left: 86),
-                      child: Divider(height: 1, color: AppColors.divider),
+                      child: Divider(height: 1),
                     ),
                     itemBuilder: (_, i) => _buildContactTile(_filtered[i], nearby),
                   ),
@@ -1131,8 +1120,7 @@ class _ContactsTabState extends State<_ContactsTab> {
 
   Widget _contactAvatar(Contact contact, String label, bool isNearby) {
     final color = _avatarColor(contact.pubkey);
-    final initial = (label.startsWith('#') ? label.substring(1) : label)
-        .substring(0, 1).toUpperCase();
+    final initial = nameInitial(label);
 
     Widget fallback = Center(
       child: Text(initial, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700, color: Colors.white)),

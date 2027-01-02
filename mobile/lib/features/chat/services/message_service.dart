@@ -69,7 +69,7 @@ class MessageService {
   late final peerSettings = PeerSettingsService(_dbService);
   final visibility = VisibilityService();
 
-  /// Called when the username changes — wired to ChannelService.setUsername in main.dart.
+  /// Called when the username changes — wired to CallService.setMyName in main.dart.
   void Function(String? username)? onUsernameChanged;
 
 
@@ -345,13 +345,24 @@ class MessageService {
 
   Future<void> setUsername(String? name) async {
     await _keyManager.setUsername(name);
-    _publishProfile();
     onUsernameChanged?.call(name);
+    await syncUsername(); // repeated after the next sign-in if it fails
   }
 
-  void _publishProfile() {
-    // Profile is synced to server via ServerService during connectAndRegister.
-    // No relay publishing needed.
+  /// Makes the server show my current name: registering only sets it once.
+  /// After a restore this phone doesn't know the name, so it is fetched.
+  Future<void> syncUsername() async {
+    final mine = _keyManager.username ?? '';
+    if (mine.isNotEmpty) {
+      await ServerService().updateProfile(displayName: mine);
+      return;
+    }
+    final saved =
+        (await ServerService().getMyProfile())?['display_name'] as String?;
+    // A name may have been chosen in the meantime.
+    if ((saved ?? '').isEmpty || (_keyManager.username ?? '').isNotEmpty) return;
+    await _keyManager.setUsername(saved);
+    onUsernameChanged?.call(saved);
   }
 
   Future<void> initialize() async {

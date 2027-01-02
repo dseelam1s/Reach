@@ -1,5 +1,13 @@
 class Message {
   /// What a message deleted for everyone is replaced with.
+  /// One line describing the message, for lists and replies. Media never shows
+  /// its content: that is a file path or a link with its key.
+  String get preview => switch (type) {
+        'image' => '📷 Photo',
+        'voice_note' => '🎤 Voice message',
+        _ => content,
+      };
+
   static const deletedText = '🚫 Message deleted';
 
   final String id;

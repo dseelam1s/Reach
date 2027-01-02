@@ -96,6 +96,9 @@ def upload_file(file, folder: str, owner: str, request, resource_type: str = 'au
         return result['secure_url']
 
     # ── Local-disk fallback (dev only) ────────────────────────────────────────
+    # A hosted server loses its disk on every restart: say it failed instead.
+    if not settings.DEBUG:
+        raise RuntimeError('No file storage: set the S3_* or CLOUDINARY_* settings')
     ext      = os.path.splitext(file.name)[1].lower() or '.bin'
     filename = f'{folder}/{uuid.uuid4().hex}{ext}'
     saved    = default_storage.save(filename, file)

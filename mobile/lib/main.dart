@@ -503,6 +503,7 @@ class _AppInitializerState extends State<AppInitializer>
         callService.setMyPubkey(keyManager.publicKey!);
       }
       callService.setMyName(keyManager.username);
+      messageService.onUsernameChanged = callService.setMyName;
       _callService = callService;
       messageService.onMeshMessage = (message) async {
         final contact = await dbService.getContactByPubkey(message.senderPubkey);
@@ -622,6 +623,7 @@ class _AppInitializerState extends State<AppInitializer>
         ).then((_) async {
           await messageService.peerSettings.sync();
           messageService.visibility.sync();
+          messageService.syncUsername();
           nativeCalls.uploadToken();
           await messageService.fetchMissedServerMessages();
           messageService.retryPendingMessages();
@@ -646,6 +648,7 @@ class _AppInitializerState extends State<AppInitializer>
           // Blocks first, so a new phone filters what it's about to fetch.
           await messageService.peerSettings.sync();
           messageService.visibility.sync();
+          messageService.syncUsername();
           nativeCalls.uploadToken();
 
           // Full registration done — catch up on missed messages.

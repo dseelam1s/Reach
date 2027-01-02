@@ -8,7 +8,7 @@ import android.os.IBinder
 import android.os.PowerManager
 
 /**
- * A foreground Android service that keeps the BitChat process alive when the
+ * A foreground Android service that keeps the Reach process alive when the
  * screen is locked or the user switches away from the app.
  *
  * While this service is running, Android will not kill the process, which means
@@ -35,7 +35,7 @@ class MeshForegroundService : Service() {
             val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
             wakeLock = pm.newWakeLock(
                 PowerManager.PARTIAL_WAKE_LOCK,
-                "BitChat::MeshWakeLock"
+                "Reach::MeshWakeLock"
             ).also { it.acquire() }
         }
 
@@ -63,10 +63,10 @@ class MeshForegroundService : Service() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val channel = NotificationChannel(
                 CHANNEL_ID,
-                "BitChat Mesh",
+                "Nearby messages",
                 NotificationManager.IMPORTANCE_LOW   // silent, no sound
             ).apply {
-                description = "Keeps BitChat mesh network running in the background"
+                description = "Lets Reach send and receive nearby messages in the background"
                 setShowBadge(false)
             }
             getSystemService(NotificationManager::class.java)
@@ -84,8 +84,8 @@ class MeshForegroundService : Service() {
 
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             Notification.Builder(this, CHANNEL_ID)
-                .setContentTitle("BitChat")
-                .setContentText("Mesh network active — relaying messages nearby")
+                .setContentTitle("Reach")
+                .setContentText("Ready for messages from people nearby")
                 .setSmallIcon(android.R.drawable.ic_menu_share)
                 .setContentIntent(pendingIntent)
                 .setOngoing(true)
@@ -93,8 +93,8 @@ class MeshForegroundService : Service() {
         } else {
             @Suppress("DEPRECATION")
             Notification.Builder(this)
-                .setContentTitle("BitChat")
-                .setContentText("Mesh network active — relaying messages nearby")
+                .setContentTitle("Reach")
+                .setContentText("Ready for messages from people nearby")
                 .setSmallIcon(android.R.drawable.ic_menu_share)
                 .setContentIntent(pendingIntent)
                 .setOngoing(true)

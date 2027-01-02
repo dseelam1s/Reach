@@ -115,6 +115,7 @@ void main() {
   late List<Map<String, dynamic>> restSent;
   late Map<String, Map<String, dynamic>> serverPeers;
   late bool isPublic;
+  late String serverName;
   late List<Map<String, dynamic>> pendingRows;
   late List<String> acked;
   late _FakeMesh mesh;
@@ -155,11 +156,14 @@ void main() {
     }
     if (path.endsWith('profile/')) {
       if (!serverAccepts) return http.Response('{}', 500);
-      isPublic = (jsonDecode(req.body) as Map)['is_public'] as bool;
+      final body = jsonDecode(req.body) as Map;
+      isPublic = body['is_public'] as bool? ?? isPublic;
+      serverName = body['display_name'] as String? ?? serverName;
       return http.Response('{}', 200);
     }
     if (path.endsWith('profile/me/')) {
-      return http.Response(jsonEncode({'is_public': isPublic}), 200);
+      return http.Response(
+          jsonEncode({'is_public': isPublic, 'display_name': serverName}), 200);
     }
     return http.Response('{}', 404);
   }
@@ -207,6 +211,7 @@ void main() {
     restSent = [];
     serverPeers = {};
     isPublic = true;
+    serverName = '';
     pendingRows = [];
     acked = [];
     SharedPreferences.setMockInitialValues({});
@@ -229,6 +234,27 @@ void main() {
   });
 
   tearDown(() => service.dispose());
+
+  test('a new name reaches the server, also after a failed try', () async {
+    serverAccepts = false;
+    await withServer(() => service.setUsername('Ravi'));
+    expect(service.username, 'Ravi');
+    expect(serverName, '');
+
+    serverAccepts = true;
+    await withServer(service.syncUsername); // the next sign-in
+    expect(serverName, 'Ravi');
+  });
+
+  test('a restored account gets its name back instead of losing it', () async {
+    serverName = 'Ravi';
+    final told = <String?>[];
+    service.onUsernameChanged = told.add;
+    await withServer(service.syncUsername);
+    expect(service.username, 'Ravi');
+    expect(serverName, 'Ravi');
+    expect(told, ['Ravi']);
+  });
 
   int ago(int secs) => DateTime.now().millisecondsSinceEpoch ~/ 1000 - secs;
 

@@ -1,11 +1,13 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' show max;
 import 'package:image_picker/image_picker.dart';
 import 'package:record/record.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:bitchat_messenger/core/labels.dart';
 import 'package:bitchat_messenger/core/message_notifier.dart';
 import 'package:bitchat_messenger/core/theme.dart';
 import 'package:bitchat_messenger/core/widgets/chat_photo.dart';
@@ -150,7 +152,8 @@ class _ChatScreenState extends State<ChatScreen>
     _markRead();
 
     _scrollController.addListener(() {
-      if (_scrollController.position.pixels <= 80 && !_isLoadingMore && _hasMore) {
+      // The list is reversed: 0 is the newest message, the end the oldest.
+      if (_scrollController.position.extentAfter <= 80 && !_isLoadingMore && _hasMore) {
         _loadMoreMessages();
       }
     });
@@ -357,26 +360,25 @@ class _ChatScreenState extends State<ChatScreen>
       _isRefreshing = true;
     }
 
+    // Keep every page that was opened: dropping them would throw someone who
+    // is reading old messages out of their place.
+    final limit = initial
+        ? _pageSize
+        : max(_pageSize, _messages.length) + (_hasMore ? 0 : _pageSize);
     final messages = await widget.messageService.getChatMessages(
       _contactPubkey,
-      limit: _pageSize,
+      limit: limit,
       offset: 0,
     );
     if (!mounted) return;
 
-    final atBottom = _scrollController.hasClients &&
-        _scrollController.position.pixels >=
-            _scrollController.position.maxScrollExtent - 80;
-
     setState(() {
       _messages = messages;
       _offset = messages.length;
-      _hasMore = messages.length == _pageSize;
+      _hasMore = messages.length == limit;
       _isLoadingInitial = false;
       _isRefreshing = false;
     });
-
-    if (initial || atBottom) _scrollToBottom();
 
     if (_pendingRefresh) {
       _pendingRefresh = false;
@@ -395,7 +397,6 @@ class _ChatScreenState extends State<ChatScreen>
     );
     if (!mounted) return;
 
-    final prevCount = _messages.length;
     setState(() {
       _messages = [...older, ..._messages];
       _offset += older.length;
@@ -407,17 +408,6 @@ class _ChatScreenState extends State<ChatScreen>
       _pendingRefresh = false;
       _loadMessages();
     }
-
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || !_scrollController.hasClients) return;
-      final addedCount = _messages.length - prevCount;
-      if (addedCount > 0) {
-        final approxOffset = _scrollController.position.pixels + addedCount * 60.0;
-        _scrollController.jumpTo(
-          approxOffset.clamp(0.0, _scrollController.position.maxScrollExtent),
-        );
-      }
-    });
   }
 
   void _showCallPicker(BuildContext ctx) {
@@ -476,11 +466,11 @@ class _ChatScreenState extends State<ChatScreen>
     );
   }
 
-  void _scrollToBottom() {
+  void _scrollToNewest() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (_scrollController.hasClients) {
         _scrollController.animateTo(
-          _scrollController.position.maxScrollExtent,
+          0,
           duration: const Duration(milliseconds: 200),
           curve: Curves.easeOut,
         );
@@ -497,6 +487,7 @@ class _ChatScreenState extends State<ChatScreen>
       maxSize: hasInternet ? 1280 : 640,
     );
     if (picked == null) return;
+    _scrollToNewest();
     await widget.messageService.sendImageMessage(File(picked.path), _contactPubkey);
   }
 
@@ -523,6 +514,7 @@ class _ChatScreenState extends State<ChatScreen>
     final secs = _recordSecs;
     if (mounted) setState(() => _isRecording = false);
     if (!send || path == null || secs < 1) return;
+    _scrollToNewest();
     await widget.messageService
         .sendVoiceMessage(File(path), secs, _contactPubkey);
   }
@@ -531,6 +523,7 @@ class _ChatScreenState extends State<ChatScreen>
     final text = _textController.text.trim();
     if (text.isEmpty) return;
     _textController.clear();
+    _scrollToNewest();
 
     final reply = _replyingTo;
     if (reply != null) setState(() => _replyingTo = null);
@@ -541,13 +534,7 @@ class _ChatScreenState extends State<ChatScreen>
         _contactPubkey,
         text,
         replyToId: reply?.id,
-        replySnippet: reply == null
-            ? null
-            : (reply.type == 'image'
-                ? '📷 Photo'
-                : reply.content.length > 80
-                    ? '${reply.content.substring(0, 80)}…'
-                    : reply.content),
+        replySnippet: reply == null ? null : shorten(reply.preview, 80),
       );
       if (messageId != null) {
         final msgs = await widget.messageService.getChatMessages(_contactPubkey, limit: 10);
@@ -570,7 +557,7 @@ class _ChatScreenState extends State<ChatScreen>
   }
 
   Widget _buildContactAvatar(String displayName, double size) {
-    final initial = displayName.isNotEmpty ? displayName[0].toUpperCase() : '?';
+    final initial = nameInitial(displayName);
     Widget fallback = Container(
       width: size,
       height: size,
@@ -619,20 +606,8 @@ class _ChatScreenState extends State<ChatScreen>
   }
 
   String _formatTimestamp(int ts) {
-    final dt = DateTime.fromMillisecondsSinceEpoch(ts * 1000);
-    final now = DateTime.now();
-    final today = DateTime(now.year, now.month, now.day);
-    final yesterday = today.subtract(const Duration(days: 1));
-    final msgDay = DateTime(dt.year, dt.month, dt.day);
-    final h = dt.hour;
-    final m = dt.minute.toString().padLeft(2, '0');
-    final period = h >= 12 ? 'PM' : 'AM';
-    final displayH = h == 0 ? 12 : (h > 12 ? h - 12 : h);
-    final timeStr = '$displayH:$m $period';
-    if (msgDay == today) return 'Today $timeStr';
-    if (msgDay == yesterday) return 'Yesterday $timeStr';
-    const days = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
-    return '${days[dt.weekday - 1]} $timeStr';
+    final at = DateTime.fromMillisecondsSinceEpoch(ts * 1000);
+    return '${dayLabel(at)} ${clockLabel(context, at)}';
   }
 
   @override
@@ -918,10 +893,13 @@ class _ChatScreenState extends State<ChatScreen>
                       )
                     : ListView.builder(
                         controller: _scrollController,
+                        // Newest at the bottom, and it stays there when the
+                        // keyboard opens.
+                        reverse: true,
                         padding: const EdgeInsets.fromLTRB(12, 12, 12, 8),
                         itemCount: _chatItems.length + 1,
                         itemBuilder: (context, index) {
-                          if (index == 0) {
+                          if (index == _chatItems.length) {
                             return _isLoadingMore
                                 ? const Padding(
                                     padding: EdgeInsets.symmetric(vertical: 12),
@@ -939,7 +917,7 @@ class _ChatScreenState extends State<ChatScreen>
                                     : _buildConversationStart(displayName, isDark);
                           }
 
-                          final item = _chatItems[index - 1];
+                          final item = _chatItems[_chatItems.length - 1 - index];
                           if (item is _RangeEvent) {
                             return _RangeDivider(
                               entered: item.entered,
@@ -1036,9 +1014,7 @@ class _ChatScreenState extends State<ChatScreen>
                               color: AppColors.coral),
                         ),
                         Text(
-                          _replyingTo!.type == 'image'
-                              ? '📷 Photo'
-                              : _replyingTo!.content,
+                          _replyingTo!.preview,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
@@ -1166,14 +1142,6 @@ class _ChatScreenState extends State<ChatScreen>
                                   onSubmitted: (_) => _sendMessage(),
                                 ),
                               ),
-                              Padding(
-                                padding: const EdgeInsets.only(right: 12),
-                                child: Icon(
-                                  Icons.sentiment_satisfied_alt_outlined,
-                                  size: 22,
-                                  color: cs.onSurface.withAlpha(100),
-                                ),
-                              ),
                             ],
                           ),
                         ),
@@ -1195,7 +1163,7 @@ class _ChatScreenState extends State<ChatScreen>
                       ValueListenableBuilder<TextEditingValue>(
                         valueListenable: _textController,
                         builder: (_, val, __) {
-                          final hasText = val.text.isNotEmpty;
+                          final hasText = val.text.trim().isNotEmpty;
                           final airPath = !widget.messageService.hasInternet &&
                               widget.messageService.nearbyUsers
                                   .contains(_contactPubkey);
@@ -1414,8 +1382,7 @@ class _Bubble extends StatelessWidget {
     }
 
     final timeDt = DateTime.fromMillisecondsSinceEpoch(message.timestamp * 1000);
-    final timeLabel =
-        '${timeDt.hour.toString().padLeft(2, '0')}:${timeDt.minute.toString().padLeft(2, '0')}';
+    final timeLabel = clockLabel(context, timeDt);
     final timeColor = isMe
         ? Colors.white.withAlpha(165)
         : (isDark ? AppColors.darkTextMuted : AppColors.textMuted);
@@ -1632,7 +1599,7 @@ class _Bubble extends StatelessWidget {
 
   Widget _contactAvatarWidget(double size) {
     final name = contactName ?? '?';
-    final initial = name.isNotEmpty ? name[0].toUpperCase() : '?';
+    final initial = nameInitial(name);
 
     Widget fallback = Container(
       width: size,
@@ -1696,8 +1663,7 @@ class _Bubble extends StatelessWidget {
 
     final timeDt =
         DateTime.fromMillisecondsSinceEpoch(message.timestamp * 1000);
-    final timeLabel =
-        '${timeDt.hour.toString().padLeft(2, '0')}:${timeDt.minute.toString().padLeft(2, '0')}';
+    final timeLabel = clockLabel(context, timeDt);
 
     final image = ChatPhoto(source: message.content, width: w, height: h);
 
@@ -1858,12 +1824,11 @@ class _RangeDivider extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final dt = DateTime.fromMillisecondsSinceEpoch(timestamp * 1000);
-    final hh = dt.hour.toString().padLeft(2, '0');
-    final mm = dt.minute.toString().padLeft(2, '0');
+    final time = clockLabel(context, dt);
     final color = entered ? AppColors.coral : AppColors.textMuted;
     final label = entered
-        ? '$name came into range · $hh:$mm'
-        : 'left range · $hh:$mm';
+        ? '$name came into range · $time'
+        : 'left range · $time';
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 8),
       child: Row(

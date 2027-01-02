@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
+import 'package:bitchat_messenger/core/labels.dart';
 import 'package:bitchat_messenger/core/theme.dart';
 import 'package:bitchat_messenger/features/contacts/models/contact.dart';
 import 'package:bitchat_messenger/features/calls/services/call_service.dart';
@@ -240,7 +241,7 @@ class _InCallScreenState extends State<InCallScreen> {
         ? call.remoteName!
         : '#${Contact.shortIdFor(call.remotePubkey)}';
     final name = raw.isNotEmpty ? raw : '?';
-    final initial = name[0].toUpperCase();
+    final initial = nameInitial(name);
     final isConnected = call.state == CallState.connected;
 
     return Scaffold(

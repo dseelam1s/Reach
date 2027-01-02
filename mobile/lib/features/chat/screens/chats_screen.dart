@@ -4,6 +4,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_animate/flutter_animate.dart';
+import 'package:bitchat_messenger/core/labels.dart';
 import 'package:bitchat_messenger/core/theme.dart';
 import 'package:bitchat_messenger/core/widgets/permission_ui.dart';
 import 'package:bitchat_messenger/features/contacts/models/contact.dart';
@@ -688,7 +689,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
                   : ((last.senderLabel?.isNotEmpty == true)
                       ? last.senderLabel!
                       : 'Member');
-              preview = '$who: ${_previewText(last)}';
+              preview = '$who: ${last.preview}';
             }
             return InkWell(
               onTap: () => _openGroup(gid),
@@ -876,7 +877,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      name.length > 9 ? '${name.substring(0, 8)}…' : name,
+                      name.length > 9 ? '${name.characters.take(8)}…' : name,
                       style: TextStyle(
                         fontSize: 10.5,
                         fontWeight: FontWeight.w600,
@@ -937,7 +938,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
               ? '● nearby — say hi over bluetooth'
               : 'No messages yet — say hi';
     } else {
-      preview = isMe ? 'You: ${_previewText(lastMsg)}' : _previewText(lastMsg);
+      preview = isMe ? 'You: ${lastMsg.preview}' : lastMsg.preview;
     }
 
     return Padding(
@@ -1129,31 +1130,8 @@ class _ChatsScreenState extends State<ChatsScreen> {
     );
   }
 
-  String _previewText(Message msg) {
-    switch (msg.type) {
-      case 'image': return '📷  Photo';
-      case 'voice_note': return '🎤  Voice message';
-      default: return msg.content;
-    }
-  }
-
-  String _formatTime(int ts) {
-    final dt = DateTime.fromMillisecondsSinceEpoch(ts * 1000);
-    final now = DateTime.now();
-    final today = DateTime(now.year, now.month, now.day);
-    final msgDay = DateTime(dt.year, dt.month, dt.day);
-    final diff = today.difference(msgDay).inDays;
-    if (diff == 0) {
-      final h = dt.hour;
-      final m = dt.minute.toString().padLeft(2, '0');
-      final period = h < 12 ? 'AM' : 'PM';
-      final hour = (h % 12 == 0 ? 12 : h % 12).toString();
-      return '$hour:$m $period';
-    }
-    if (diff == 1) return 'Yesterday';
-    if (diff < 7) return ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'][dt.weekday - 1];
-    return '${dt.day}/${dt.month}/${dt.year % 100}';
-  }
+  String _formatTime(int ts) => listTimeLabel(
+      context, DateTime.fromMillisecondsSinceEpoch(ts * 1000));
 }
 
 // ── Circular Avatar ───────────────────────────────────────────────────────────
@@ -1176,14 +1154,6 @@ class _Avatar extends StatelessWidget {
     required this.size,
     required this.bgColor,
   });
-
-  String get _initial {
-    final n = name.trim();
-    if (n.isEmpty || n == '?') return '?';
-    // Skip '#' prefix
-    final clean = n.startsWith('#') ? n.substring(1) : n;
-    return clean.isNotEmpty ? clean[0].toUpperCase() : '?';
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -1246,7 +1216,7 @@ class _Avatar extends StatelessWidget {
 
   Widget _initials() => Center(
     child: Text(
-      _initial,
+      nameInitial(name),
       style: TextStyle(
         fontSize: size * 0.38,
         fontWeight: FontWeight.w800,

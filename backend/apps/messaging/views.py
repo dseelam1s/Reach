@@ -1,3 +1,5 @@
+import logging
+
 from django.utils import timezone
 from rest_framework import status
 from rest_framework.decorators import api_view, permission_classes
@@ -9,6 +11,8 @@ from apps.common import upload_file
 from apps.push.firebase_utils import send_push  # used in message_send
 from apps.safety.rules import is_blocked, wants_push
 from .serializers import ReceiptSerializer, SendMessageSerializer
+
+logger = logging.getLogger(__name__)
 
 
 # ── Send ──────────────────────────────────────────────────────────────────────
@@ -169,4 +173,5 @@ def message_media_upload(request):
                           request=request, resource_type='raw')
         return Response({'url': url})
     except Exception:
+        logger.exception('Media upload failed')
         return Response({'detail': 'Upload failed. Please try again.'}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)

@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:bitchat_messenger/core/labels.dart';
 import 'package:bitchat_messenger/core/theme.dart';
 import 'package:bitchat_messenger/features/contacts/models/contact.dart';
 import 'package:bitchat_messenger/features/calls/services/call_service.dart';
@@ -97,7 +98,7 @@ class _IncomingCallScreenState extends State<IncomingCallScreen>
         ? widget.session.remoteName!
         : '#${Contact.shortIdFor(widget.session.remotePubkey)}';
     final name = raw.isNotEmpty ? raw : '?';
-    final initial = name[0].toUpperCase();
+    final initial = nameInitial(name);
 
     return Scaffold(
       backgroundColor: AppColors.bg,

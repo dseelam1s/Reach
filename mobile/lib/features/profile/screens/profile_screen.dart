@@ -1,10 +1,10 @@
 import 'dart:io';
-import 'dart:math';
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
 import 'package:share_plus/share_plus.dart';
+import 'package:bitchat_messenger/core/labels.dart';
 import 'package:bitchat_messenger/core/demo_data.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
@@ -76,37 +76,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
     super.dispose();
   }
 
-  void _saveUsername() {
-    final name = _usernameController.text.trim();
-    widget.messageService.setUsername(name.isNotEmpty ? name : null);
-  }
-
-  void _showEditNameDialog() {
-    final ctrl = TextEditingController(text: _usernameController.text);
-    showDialog(
+  Future<void> _showEditNameDialog() async {
+    final name = await showDialog<String>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Edit name'),
-        content: TextField(
-          controller: ctrl,
-          autofocus: true,
-          textCapitalization: TextCapitalization.words,
-          decoration: const InputDecoration(hintText: 'Your name'),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
-          TextButton(
-            onPressed: () {
-              _usernameController.text = ctrl.text;
-              _saveUsername();
-              setState(() {});
-              Navigator.pop(ctx);
-            },
-            child: const Text('Save'),
-          ),
-        ],
-      ),
+      builder: (_) => EditNameDialog(name: _usernameController.text),
     );
+    if (name == null || !mounted) return;
+    setState(() => _usernameController.text = name);
+    await widget.messageService.setUsername(name);
   }
 
   Future<void> _showProfilePictureOptions() async {
@@ -164,8 +141,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
       final url = await ServerService().uploadProfilePicture(File(picked.path));
       if (!mounted) return;
       ScaffoldMessenger.of(context).hideCurrentSnackBar();
-      await ServerService().updateProfile(profilePictureUrl: url);
+      final saved = await ServerService().updateProfile(profilePictureUrl: url);
       if (!mounted) return;
+      if (!saved) throw Exception('not saved');
       setState(() => _profilePictureUrl = url);
       widget.messageService.setProfilePictureUrl(url);
       final pubkey = widget.messageService.publicKey;
@@ -186,7 +164,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
   }
 
   Future<void> _removeProfilePicture() async {
-    await ServerService().updateProfile(profilePictureUrl: '');
+    final removed = await ServerService().updateProfile(profilePictureUrl: '');
+    if (!removed) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+            content: Text('Photo not removed. Check your connection and try again.')));
+      }
+      return;
+    }
     widget.messageService.setProfilePictureUrl(null);
     final pubkey = widget.messageService.publicKey;
     if (pubkey != null) await ProfilePictureCacheService().delete(pubkey);
@@ -194,11 +179,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
   }
 
   String _initials() {
-    final name = _usernameController.text.trim();
-    if (name.isEmpty) return '?';
-    final parts = name.split(' ').where((p) => p.isNotEmpty).toList();
-    if (parts.length >= 2) return '${parts[0][0]}${parts[1][0]}'.toUpperCase();
-    return name.substring(0, min(2, name.length)).toUpperCase();
+    final parts = _usernameController.text
+        .split(' ')
+        .where((p) => p.isNotEmpty)
+        .toList();
+    if (parts.length >= 2) return nameInitial(parts[0]) + nameInitial(parts[1]);
+    return parts.isEmpty
+        ? '?'
+        : parts[0].characters.take(2).toString().toUpperCase();
   }
 
   @override
@@ -491,7 +479,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
   Widget _cardDivider() => const Padding(
     padding: EdgeInsets.only(left: 61),
-    child: Divider(height: 1, thickness: 0.5, color: AppColors.divider),
+    child: Divider(height: 1, thickness: 0.5),
   );
 
   Widget _switchRow({
@@ -595,8 +583,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
             '• Bluetooth: Required for offline peer-to-peer messaging.\n'
             '• Location: Required on Android for Bluetooth scanning.\n'
             '• Notifications: For incoming message and call alerts.\n'
-            '• Camera/Photos: Only if you set a profile picture.\n\n'
-            'By using BitChat you agree to these terms.',
+            '• Camera/Photos: For photos you send and your profile picture.\n'
+            '• Microphone: For calls and voice messages.\n\n'
+            'By using Reach you agree to these terms.',
             style: TextStyle(fontSize: 13, height: 1.5),
           ),
         ),
@@ -604,6 +593,58 @@ class _ProfileScreenState extends State<ProfileScreen> {
       ),
     );
   }
+}
+
+/// Asks for a new display name, with the same rules as at sign-up.
+class EditNameDialog extends StatefulWidget {
+  const EditNameDialog({super.key, required this.name});
+  final String name;
+
+  @override
+  State<EditNameDialog> createState() => _EditNameDialogState();
+}
+
+class _EditNameDialogState extends State<EditNameDialog> {
+  late final _name = TextEditingController(text: widget.name);
+  String? _error;
+
+  @override
+  void dispose() {
+    _name.dispose();
+    super.dispose();
+  }
+
+  void _save() {
+    final problem = nameProblem(_name.text);
+    if (problem != null) {
+      setState(() => _error = problem);
+    } else {
+      Navigator.pop(context, _name.text.trim());
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+        title: const Text('Edit name'),
+        content: TextField(
+          controller: _name,
+          autofocus: true,
+          maxLength: maxNameLength,
+          textCapitalization: TextCapitalization.words,
+          decoration: InputDecoration(
+              hintText: 'Your name', errorText: _error, counterText: ''),
+          onChanged: (_) {
+            if (_error != null) setState(() => _error = null);
+          },
+          onEditingComplete: _save, // keeps the keyboard open on a mistake
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Cancel')),
+          TextButton(onPressed: _save, child: const Text('Save')),
+        ],
+      );
 }
 
 // ── Combined Settings Screen ──────────────────────────────────────────────────

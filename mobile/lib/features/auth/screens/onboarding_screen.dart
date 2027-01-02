@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:bitchat_messenger/core/labels.dart';
 import 'package:bitchat_messenger/core/theme.dart';
 import 'package:bitchat_messenger/core/key_manager.dart';
 import 'package:bitchat_messenger/features/contacts/models/contact.dart';
@@ -685,12 +686,9 @@ class _NamePromptViewState extends State<_NamePromptView> {
 
   Future<void> _continue() async {
     final name = _nameController.text.trim();
-    if (name.isEmpty) {
-      setState(() => _error = 'Please enter a name to continue.');
-      return;
-    }
-    if (name.length < 2) {
-      setState(() => _error = 'Name must be at least 2 characters.');
+    final problem = nameProblem(name);
+    if (problem != null) {
+      setState(() => _error = problem);
       return;
     }
 
@@ -737,7 +735,10 @@ class _NamePromptViewState extends State<_NamePromptView> {
             controller: _nameController,
             autofocus: true,
             textCapitalization: TextCapitalization.words,
-            maxLength: 32,
+            maxLength: maxNameLength,
+            onChanged: (_) {
+              if (_error != null) setState(() => _error = null);
+            },
             onSubmitted: (_) => _loading ? null : _continue(),
             decoration: const InputDecoration(
               labelText: 'Your name',

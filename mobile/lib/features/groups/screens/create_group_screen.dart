@@ -154,9 +154,12 @@ class _CreateGroupScreenState extends State<CreateGroupScreen> {
           Expanded(
             child: _contacts.isEmpty
                 ? const Center(
+                    child: Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 32),
                     child: Text('No contacts yet — save people from the Radar first',
                         textAlign: TextAlign.center,
-                        style: TextStyle(color: AppColors.textMuted)))
+                        style: TextStyle(color: AppColors.textMuted)),
+                  ))
                 : ListView.builder(
                     itemCount: _contacts.length,
                     itemBuilder: (_, i) {

@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import 'package:bitchat_messenger/core/labels.dart';
 
 /// One avatar for the whole app — profile picture when available
 /// (local cache first, then network), initial letter otherwise.
@@ -27,18 +28,11 @@ class PeerAvatar extends StatelessWidget {
     this.boxShadow,
   });
 
-  String get _initial {
-    final n = name.trim();
-    if (n.isEmpty || n == '?') return '?';
-    final clean = n.startsWith('#') ? n.substring(1) : n;
-    return clean.isNotEmpty ? clean[0].toUpperCase() : '?';
-  }
-
   @override
   Widget build(BuildContext context) {
     Widget fallback = Center(
       child: Text(
-        _initial,
+        nameInitial(name),
         style: TextStyle(
           color: Colors.white,
           fontWeight: FontWeight.w700,

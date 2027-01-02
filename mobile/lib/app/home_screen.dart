@@ -36,6 +36,7 @@ class _HomeScreenState extends State<HomeScreen> {
   int _currentIndex = 0;
   int _totalUnread = 0;
   StreamSubscription? _messageSub;
+  StreamSubscription? _groupSub;
   StreamSubscription? _callSub;
   bool _incomingCallShowing = false;
   Timer? _unreadDebounce;
@@ -46,11 +47,14 @@ class _HomeScreenState extends State<HomeScreen> {
   void initState() {
     super.initState();
     _loadUnread();
-    _messageSub = widget.messageService.messageStream.listen((_) {
+    void refreshBadge(Object? _) {
       if (_currentIndex == 0) return; // chats tab visible — badge not shown
       _unreadDebounce?.cancel();
       _unreadDebounce = Timer(const Duration(milliseconds: 300), _loadUnread);
-    });
+    }
+
+    _messageSub = widget.messageService.messageStream.listen(refreshBadge);
+    _groupSub = widget.groupService.groupUpdates.listen(refreshBadge);
 
     // Show incoming call screen when a call arrives
     _callSub = widget.callService.callStateStream.listen((session) {
@@ -138,7 +142,10 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Future<void> _loadUnread() async {
     final counts = await widget.messageService.getUnreadCounts();
-    final total = counts.values.fold(0, (sum, c) => sum + c);
+    final groups = await widget.dbService
+        .getGroupUnreadCounts(widget.messageService.publicKey ?? '');
+    final total = [...counts.values, ...groups.values]
+        .fold(0, (sum, c) => sum + c);
     if (mounted) setState(() => _totalUnread = total);
   }
 
@@ -146,6 +153,7 @@ class _HomeScreenState extends State<HomeScreen> {
   void dispose() {
     _unreadDebounce?.cancel();
     _messageSub?.cancel();
+    _groupSub?.cancel();
     _callSub?.cancel();
     super.dispose();
   }
@@ -158,7 +166,8 @@ class _HomeScreenState extends State<HomeScreen> {
         decoration: BoxDecoration(
           border: Border(
             top: BorderSide(
-              color: Theme.of(context).dividerColor,
+              color: Theme.of(context).dividerTheme.color ??
+                  Theme.of(context).dividerColor,
               width: 0.5,
             ),
           ),

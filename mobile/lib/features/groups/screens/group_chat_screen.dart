@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:record/record.dart';
+import 'package:bitchat_messenger/core/labels.dart';
 import 'package:bitchat_messenger/core/message_notifier.dart';
 import 'package:bitchat_messenger/core/peer_settings_service.dart';
 import 'package:bitchat_messenger/core/server_service.dart';
@@ -53,6 +54,8 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
   final _recorder = AudioRecorder();
   Map<String, dynamic>? _group;
   List<Message> _messages = [];
+  static const _pageSize = 50;
+  int _limit = _pageSize; // grows as older messages are opened
   StreamSubscription? _sub;
   late final AppLifecycleListener _lifecycle;
   bool _isRecording = false;
@@ -74,6 +77,14 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
     _lifecycle = AppLifecycleListener(onResume: _markRead);
     _load();
     _syncFromServer();
+    _scrollController.addListener(() {
+      // Reversed list: the end is the oldest message.
+      if (_scrollController.position.extentAfter <= 80 &&
+          _messages.length >= _limit) {
+        _limit += _pageSize;
+        _load();
+      }
+    });
     _sub = widget.groupService.groupUpdates.listen((gid) {
       if (gid == widget.groupId) _load();
     });
@@ -118,6 +129,7 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
     );
     debugPrint('[group-media] picker returned: ${picked?.path}');
     if (picked == null || !mounted) return;
+    _scrollToNewest();
     await widget.groupService
         .sendGroupImage(widget.groupId, File(picked.path));
   }
@@ -145,6 +157,7 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
     final secs = _recordSecs;
     if (mounted) setState(() => _isRecording = false);
     if (!send || path == null || secs < 1) return;
+    if (mounted) _scrollToNewest();
     await widget.groupService
         .sendGroupVoice(widget.groupId, File(path), secs);
   }
@@ -157,27 +170,27 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
 
   Future<void> _load() async {
     final group = await widget.dbService.getGroup(widget.groupId);
-    final msgs = await widget.dbService.getGroupMessages(widget.groupId);
+    final msgs = await widget.dbService.getGroupMessages(
+        widget.groupId,
+        limit: _limit);
     await _markRead();
     if (!mounted) return;
-    // A status change must not pull someone away from older messages.
-    final hasNew = msgs.lastOrNull?.id != _messages.lastOrNull?.id;
     setState(() {
       _group = group;
       _messages = msgs;
     });
-    if (!hasNew) return;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (_scrollController.hasClients) {
-        _scrollController.jumpTo(_scrollController.position.maxScrollExtent);
-      }
-    });
+  }
+
+  /// After sending; otherwise nobody is pulled away from older messages.
+  void _scrollToNewest() {
+    if (_scrollController.hasClients) _scrollController.jumpTo(0);
   }
 
   void _send() {
     final text = _textController.text.trim();
     if (text.isEmpty) return;
     _textController.clear();
+    _scrollToNewest();
     widget.groupService.sendGroupMessage(widget.groupId, text);
   }
 
@@ -373,7 +386,7 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
                           ),
                         Text(
                           count > 0
-                              ? '$count members · tap for info'
+                              ? '$count ${count == 1 ? 'member' : 'members'} · tap for info'
                               : (blind ? 'Blind group' : 'Group'),
                           style: TextStyle(
                               fontSize: 12,
@@ -430,9 +443,11 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
                         style: TextStyle(color: AppColors.textMuted)))
                 : ListView.builder(
                     controller: _scrollController,
+                    reverse: true, // newest stays above the keyboard
                     padding: const EdgeInsets.fromLTRB(12, 12, 12, 8),
                     itemCount: _messages.length,
-                    itemBuilder: (_, i) => _bubble(_messages[i], isDark),
+                    itemBuilder: (_, i) => _bubble(
+                        _messages[_messages.length - 1 - i], isDark),
                   ),
           ),
           if (announcementOnly)
@@ -569,8 +584,7 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
     final label = isMe ? 'You' : (m.senderLabel ?? 'Member');
     final labelColor = _colorFor(label);
     final dt = DateTime.fromMillisecondsSinceEpoch(m.timestamp * 1000);
-    final time =
-        '${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}';
+    final time = clockLabel(context, dt);
 
     return Padding(
       padding: EdgeInsets.only(

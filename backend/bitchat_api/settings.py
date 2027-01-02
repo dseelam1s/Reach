@@ -180,6 +180,11 @@ S3_REGION       = config('S3_REGION',       default='') or 'us-east-1'
 CLOUDINARY_CLOUD_NAME = config('CLOUDINARY_CLOUD_NAME', default='')
 CLOUDINARY_API_KEY    = config('CLOUDINARY_API_KEY',    default='')
 CLOUDINARY_API_SECRET = config('CLOUDINARY_API_SECRET', default='')
+# Half filled in, or still the values from .env.example: nothing can have been
+# stored there. Left on, it would also make deleting an account impossible.
+if not all(v and not v.startswith('your-') for v in (
+        CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, CLOUDINARY_API_SECRET)):
+    CLOUDINARY_CLOUD_NAME = ''
 
 if CLOUDINARY_CLOUD_NAME:
     import cloudinary

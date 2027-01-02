@@ -72,7 +72,8 @@ class _FakeMessages implements MessageService {
   Future<List<Message>> getChatMessages(String contactPubkey,
       {int limit = 50, int offset = 0}) async {
     loadedChats.add(contactPubkey);
-    return messages;
+    final end = (messages.length - offset).clamp(0, messages.length);
+    return messages.sublist((end - limit).clamp(0, end), end);
   }
 
   @override
@@ -120,6 +121,55 @@ void main() {
     await tester.pump();
     expect(find.textContaining('IN RANGE'), findsOneWidget);
     expect(find.textContaining('go over Bluetooth'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 1));
+  });
+
+  testWidgets('the newest message stays visible when the keyboard opens',
+      (tester) async {
+    addTearDown(tester.view.reset);
+    final service = _FakeMessages(
+        [for (var i = 0; i < 30; i++) msg('m$i', 'sent', from: peer)]);
+    await tester.pumpWidget(MaterialApp(
+      home: ChatScreen(messageService: service, contactPubkey: peer),
+    ));
+    await tester.pump();
+    await tester.pump();
+    final last = find.textContaining('m29', findRichText: true);
+    expect(last.hitTestable(), findsOneWidget);
+
+    tester.view.viewInsets =
+        FakeViewPadding(bottom: 300 * tester.view.devicePixelRatio);
+    await tester.pump();
+    await tester.pump();
+    expect(last.hitTestable(), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 1));
+  });
+
+  testWidgets('a new message leaves opened history in place', (tester) async {
+    final messages = [
+      for (var i = 0; i < 120; i++) msg('m$i', 'sent', from: peer)
+    ];
+    final service = _FakeMessages(messages);
+    await tester.pumpWidget(MaterialApp(
+      home: ChatScreen(messageService: service, contactPubkey: peer),
+    ));
+    await tester.pump();
+    await tester.pump();
+    final oldest = find.textContaining('m0', findRichText: true);
+    for (var i = 0; i < 60 && oldest.evaluate().isEmpty; i++) {
+      await tester.drag(find.byType(ListView), const Offset(0, 500));
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    expect(oldest, findsWidgets);
+
+    messages.add(msg('new', 'delivered', from: peer));
+    service.incoming.add(messages.last);
+    await tester.pump();
+    await tester.pump();
+    expect(oldest, findsWidgets);
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(seconds: 1));
   });
