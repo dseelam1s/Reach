@@ -1,8 +1,10 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math';
 import 'dart:typed_data';
 import 'package:flutter/services.dart';
 import 'package:flutter_blue_plus/flutter_blue_plus.dart';
+import 'package:bitchat_messenger/features/mesh/services/ble_packets.dart';
 import 'package:bitchat_messenger/core/bounded_set.dart';
 import 'package:bitchat_messenger/features/chat/models/message.dart';
 
@@ -194,7 +196,7 @@ class BleService {
             if (char.uuid.str.toLowerCase() == _writeCharUuid) {
               _writeCharCache[address] = char;
               _sentHandshakeTo.add(address); // mark before writing to prevent echo loop
-              await char.write(_handshake(), withoutResponse: true);
+              await _write(char, _handshake());
             }
           }
 
@@ -232,6 +234,7 @@ class BleService {
         sub.cancel();
       }
     }
+    _packets.forget(address);
     final pubkey = _connectedDevices.remove(address);
     _hiddenAddresses.remove(address);
     _pubkeyToDevice.remove(address);
@@ -280,7 +283,32 @@ class BleService {
     if (_sentHandshakeTo.add(address)) await _sendHandshake(address);
   }
 
-  Future<void> _handleIncomingData(Uint8List data, String address) async {
+  final _packets = BlePackets();
+  int _messageNumber = Random().nextInt(0x10000);
+
+  /// To a phone we connected to. It confirms each packet.
+  Future<void> _write(BluetoothCharacteristic char, List<int> bytes) async {
+    final size = (char.device.mtuNow - 3).clamp(20, 512);
+    for (final packet
+        in splitForBle(Uint8List.fromList(bytes), size, _messageNumber++)) {
+      await char.write(packet);
+    }
+  }
+
+  /// To all phones that connected to us.
+  Future<void> _notifyAll(List<int> bytes) async {
+    // What the one with the smallest packets can take; 0 if nobody is there.
+    final size = await _methodChannel.invokeMethod<int>('packetSize') ?? 0;
+    if (size < 20) return;
+    for (final packet
+        in splitForBle(Uint8List.fromList(bytes), size, _messageNumber++)) {
+      await _methodChannel.invokeMethod('sendToAll', {'data': packet.toList()});
+    }
+  }
+
+  Future<void> _handleIncomingData(Uint8List packet, String address) async {
+    final data = _packets.add(address, packet);
+    if (data == null) return; // more to come
     try {
       final decoded = jsonDecode(utf8.decode(data));
 
@@ -408,11 +436,11 @@ class BleService {
     final bytes = _handshake();
     for (final char in _writeCharCache.values.toList()) {
       try {
-        await char.write(bytes, withoutResponse: true);
+        await _write(char, bytes);
       } catch (_) {}
     }
     try {
-      await _methodChannel.invokeMethod('sendToAll', {'data': bytes});
+      await _notifyAll(bytes);
     } catch (_) {}
   }
 
@@ -427,14 +455,14 @@ class BleService {
     final writeChar = _writeCharCache[address];
     if (writeChar != null) {
       try {
-        await writeChar.write(bytes, withoutResponse: true);
+        await _write(writeChar, bytes);
         return;
       } catch (_) {}
     }
 
     // Otherwise broadcast via GATT server notify (reaches all subscribed centrals)
     try {
-      await _methodChannel.invokeMethod('sendToAll', {'data': bytes.toList()});
+      await _notifyAll(bytes);
     } catch (_) {}
   }
 
@@ -545,7 +573,7 @@ class BleService {
   }) async {
     if (_writeCharCache.isEmpty) return false;
 
-    const chunkSize = 180; // bytes of base64 per chunk — fits iOS ~185 byte MTU after JSON overhead
+    const chunkSize = 180; // bytes of base64 per chunk
     final total = (base64Data.length / chunkSize).ceil();
 
     for (int i = 0; i < total; i++) {
@@ -571,10 +599,10 @@ class BleService {
       // In a mesh, succeeding with at least one device is enough — the mesh
       // propagates from there. If every device fails after retries, abort.
       bool anySent = false;
-      for (final entry in _writeCharCache.entries) {
+      for (final entry in _writeCharCache.entries.toList()) {
         for (int attempt = 0; attempt < 3; attempt++) {
           try {
-            await entry.value.write(bytes, withoutResponse: false);
+            await _write(entry.value, bytes);
             anySent = true;
             break;
           } catch (_) {
@@ -601,19 +629,15 @@ class BleService {
     _seenMessageIds.add(message.id);
     final bytes = Uint8List.fromList(utf8.encode(jsonEncode(message.toMap())));
 
-    // GATT server path — notifies all centrals subscribed to us.
-    // The OS BLE stack fragments notifications to fit the negotiated MTU automatically.
+    // Phones that connected to us.
     try {
-      await _methodChannel.invokeMethod('sendToAll', {'data': bytes.toList()});
+      await _notifyAll(bytes);
     } catch (_) {}
 
-    // GATT client path — writes to peripherals we connected to.
-    // withoutResponse: false uses ATT Write Request which the BLE stack
-    // fragments automatically across multiple ATT packets — no custom
-    // fragmentation needed regardless of message size.
-    for (final entry in _writeCharCache.entries) {
+    // Phones we connected to.
+    for (final entry in _writeCharCache.entries.toList()) {
       try {
-        await entry.value.write(bytes, withoutResponse: false);
+        await _write(entry.value, bytes);
       } catch (_) {}
     }
   }
@@ -621,11 +645,11 @@ class BleService {
   Future<void> _relayMessage(Message message) async {
     final bytes = Uint8List.fromList(utf8.encode(jsonEncode(message.toMap())));
     try {
-      await _methodChannel.invokeMethod('sendToAll', {'data': bytes.toList()});
+      await _notifyAll(bytes);
     } catch (_) {}
-    for (final entry in _writeCharCache.entries) {
+    for (final entry in _writeCharCache.entries.toList()) {
       try {
-        await entry.value.write(bytes, withoutResponse: false);
+        await _write(entry.value, bytes);
       } catch (_) {}
     }
   }
@@ -666,6 +690,7 @@ class BleService {
     _chunkBuffer.clear();
     _chunkMeta.clear();
     _lastChunkTimes.clear();
+    _packets.clear();
     _nearbyChangedController.add(nearbyPubkeys);
   }
 

@@ -340,3 +340,18 @@ iPhone 16 Pro (iOS 18.3), iPhone SE 3 (iOS 18.4) and Galaxy A16 5G (Android 16) 
 - The calls ran before the relay change (`c48e065`) and don't confirm it.
 - Limit: 5 real phones a day, iPhone and Android together.
 - Also needed for push: a service account key for `reach-7caf9` on Render.
+
+## Bluetooth between iPhone and Android (Jan 2, 2027)
+
+- Found by reading the code after the lab run: an iPhone and an Android phone only
+  share the plain Bluetooth link (two Androids also have Nearby Connections, two
+  iPhones also have Multipeer). One packet there holds about 180 to 510 bytes, a
+  chat message is about 700, and nothing split it. Messages could not arrive.
+- Fixed: messages are split and joined again, and packets wait their turn instead
+  of being dropped when the phone is busy. An iPhone announces itself only once
+  its service is ready.
+- Both sides look for the same signal, so the code doesn't explain why the lab
+  phones didn't find each other. Only a test side by side can show that.
+- Known limit: Android can't find an iPhone whose Reach is in the background.
+- Call relay, checked on the live server: a login for signed-in users only, and
+  all four relay addresses accept it. Not yet confirmed with a real call.

@@ -92,7 +92,8 @@ void main() {
 
   setUp(() async {
     for (final name in ['com.bitchat/ble_gatt', 'flutter_blue_plus/methods']) {
-      messenger.setMockMethodCallHandler(MethodChannel(name), (_) async => true);
+      messenger.setMockMethodCallHandler(MethodChannel(name),
+          (call) async => call.method == 'packetSize' ? 0 : true);
     }
     messenger.setMockStreamHandler(
         const EventChannel('com.bitchat/ble_gatt_events'),

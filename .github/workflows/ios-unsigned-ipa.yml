@@ -13,10 +13,10 @@ on:
       - ".github/workflows/ios-unsigned-ipa.yml"
       - "mobile/tool/lab_main.dart"
 
-# A push to fix/p0-completion builds the lab test version (tool/lab_main.dart,
-# for Firebase Test Lab). Started by hand, or on main, it builds the real app.
+# Builds the real app. With [lab] in the commit message: the lab test version
+# (tool/lab_main.dart, for Firebase Test Lab).
 env:
-  LAB: ${{ github.event_name == 'push' && github.ref_name == 'fix/p0-completion' }}
+  LAB: ${{ github.event_name == 'push' && contains(github.event.head_commit.message, '[lab]') }}
 
 permissions:
   contents: write

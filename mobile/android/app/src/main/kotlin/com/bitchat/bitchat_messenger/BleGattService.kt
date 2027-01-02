@@ -3,6 +3,8 @@ package com.bitchat.bitchat_messenger
 import android.bluetooth.*
 import android.bluetooth.le.*
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import android.os.ParcelUuid
 import android.util.Log
 import java.util.UUID
@@ -22,6 +24,12 @@ class BleGattService(private val context: Context) {
     private var advertiser: BluetoothLeAdvertiser? = null
     private var isAdvertising = false
     private val connectedDevices = mutableSetOf<BluetoothDevice>()
+    private val listeners = mutableSetOf<BluetoothDevice>() // asked for our messages
+    private val packetSizes = mutableMapOf<String, Int>()
+    private val outbox = ArrayDeque<Pair<BluetoothDevice, ByteArray>>()
+    private var sending: BluetoothDevice? = null
+    private val handler = Handler(Looper.getMainLooper())
+    private val sendingStuck = Runnable { sent() }
     private var onMessageReceived: ((ByteArray, String) -> Unit)? = null
     private var onDeviceConnected: ((String) -> Unit)? = null
     private var onDeviceDisconnected: ((String) -> Unit)? = null
@@ -104,18 +112,56 @@ class BleGattService(private val context: Context) {
         }
     }
 
-    fun sendToAll(data: ByteArray) {
-        val notifyChar = gattServer?.getService(SERVICE_UUID)
-            ?.getCharacteristic(NOTIFY_CHAR_UUID) ?: return
+    /** What fits in one packet for every phone that listens; 0 if none does. */
+    @Synchronized
+    fun packetSize(): Int =
+        listeners.minOfOrNull { (packetSizes[it.address] ?: 23) - 3 }?.coerceAtMost(512) ?: 0
 
-        notifyChar.value = data
-        for (device in connectedDevices.toList()) {
-            try {
-                gattServer?.notifyCharacteristicChanged(device, notifyChar, false)
-            } catch (e: SecurityException) {
-                Log.e(TAG, "Notify permission denied: ${e.message}")
-            }
+    /** One packet. Android drops what is sent before the last one has left. */
+    @Synchronized
+    fun sendToAll(data: ByteArray) {
+        for (device in listeners) outbox.add(device to data)
+        sendNext()
+    }
+
+    @Synchronized
+    private fun sendNext() {
+        if (sending != null) return
+        val (device, data) = outbox.removeFirstOrNull() ?: return
+        val notifyChar = gattServer?.getService(SERVICE_UUID)
+            ?.getCharacteristic(NOTIFY_CHAR_UUID)
+        val started = try {
+            notifyChar?.value = data
+            notifyChar != null &&
+                gattServer?.notifyCharacteristicChanged(device, notifyChar, false) == true
+        } catch (e: SecurityException) {
+            Log.e(TAG, "Notify permission denied: ${e.message}")
+            false
         }
+        if (started) {
+            sending = device
+            handler.postDelayed(sendingStuck, 3000)
+        } else {
+            handler.post { sendNext() }
+        }
+    }
+
+    @Synchronized
+    private fun sent() {
+        handler.removeCallbacks(sendingStuck)
+        sending = null
+        sendNext()
+    }
+
+    @Synchronized
+    private fun listen(device: BluetoothDevice, on: Boolean) {
+        listeners.remove(device)
+        if (on) {
+            listeners.add(device)
+            return
+        }
+        outbox.removeAll { it.first == device }
+        if (sending == device) sent()
     }
 
     fun stop() {
@@ -126,6 +172,13 @@ class BleGattService(private val context: Context) {
             }
             gattServer?.close()
             connectedDevices.clear()
+            synchronized(this) {
+                handler.removeCallbacks(sendingStuck)
+                listeners.clear()
+                packetSizes.clear()
+                outbox.clear()
+                sending = null
+            }
         } catch (e: SecurityException) {
             Log.e(TAG, "Stop permission denied: ${e.message}")
         }
@@ -155,6 +208,8 @@ class BleGattService(private val context: Context) {
                     onDeviceConnected?.invoke(device.address)
                 } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
                     connectedDevices.remove(device)
+                    listen(device, false)
+                    synchronized(this@BleGattService) { packetSizes.remove(device.address) }
                     onDeviceDisconnected?.invoke(device.address)
                 }
             } catch (e: SecurityException) {
@@ -183,6 +238,12 @@ class BleGattService(private val context: Context) {
             }
         }
 
+        override fun onMtuChanged(device: BluetoothDevice, mtu: Int) {
+            synchronized(this@BleGattService) { packetSizes[device.address] = mtu }
+        }
+
+        override fun onNotificationSent(device: BluetoothDevice, status: Int) = sent()
+
         override fun onDescriptorWriteRequest(
             device: BluetoothDevice,
             requestId: Int,
@@ -193,6 +254,9 @@ class BleGattService(private val context: Context) {
             value: ByteArray?
         ) {
             try {
+                if (descriptor.uuid == CCCD_UUID && value != null) {
+                    listen(device, value.isNotEmpty() && value[0].toInt() != 0)
+                }
                 if (responseNeeded) {
                     gattServer?.sendResponse(device, requestId, BluetoothGatt.GATT_SUCCESS, 0, null)
                 }

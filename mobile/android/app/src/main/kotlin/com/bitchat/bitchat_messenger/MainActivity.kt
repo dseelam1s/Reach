@@ -65,6 +65,7 @@ class MainActivity : FlutterActivity() {
                             result.error("INVALID_DATA", "No data provided", null)
                         }
                     }
+                    "packetSize" -> result.success(gattService?.packetSize() ?: 0)
                     "getConnectedDevices" -> {
                         result.success(gattService?.getConnectedAddresses() ?: emptyList<String>())
                     }

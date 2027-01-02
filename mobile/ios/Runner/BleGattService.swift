@@ -14,6 +14,7 @@ class BleGattService: NSObject, CBPeripheralManagerDelegate {
     private var peripheralManager: CBPeripheralManager?
     private var notifyCharacteristic: CBMutableCharacteristic?
     private var subscribedCentrals: [CBCentral] = []
+    private var outbox: [Data] = []
     private var isAdvertising = false
     private var pendingStart = false
     private var shouldAdvertise = true
@@ -37,7 +38,6 @@ class BleGattService: NSObject, CBPeripheralManagerDelegate {
 
         if peripheralManager?.state == .poweredOn {
             setupService()
-            startAdvertising()
             return true
         }
 
@@ -53,23 +53,26 @@ class BleGattService: NSObject, CBPeripheralManagerDelegate {
         isAdvertising = false
         peripheralManager?.removeAllServices()
         subscribedCentrals.removeAll()
+        outbox.removeAll()
     }
 
+    /// What fits in one packet for every phone that listens; 0 if none does.
+    func packetSize() -> Int {
+        return min(512, subscribedCentrals.map { $0.maximumUpdateValueLength }.min() ?? 0)
+    }
+
+    /// One packet. iOS refuses it while its own queue is full: keep it then.
     func sendToAll(_ data: Data) {
-        guard let characteristic = notifyCharacteristic else { return }
         guard !subscribedCentrals.isEmpty else { return }
+        outbox.append(data)
+        sendWaiting()
+    }
 
-        // updateValue returns false if the transmit queue is full.
-        // In that case, peripheralManagerIsReady(toUpdateSubscribers:) will fire.
-        let sent = peripheralManager?.updateValue(
-            data,
-            for: characteristic,
-            onSubscribedCentrals: nil // nil = all subscribers
-        )
-
-        if sent == false {
-            // Queue is full — will retry in peripheralManagerIsReady
-            // For simplicity we don't queue here; mesh messages are best-effort
+    private func sendWaiting() {
+        guard let characteristic = notifyCharacteristic, let pm = peripheralManager else { return }
+        while let data = outbox.first,
+              pm.updateValue(data, for: characteristic, onSubscribedCentrals: nil) {
+            outbox.removeFirst()
         }
     }
 
@@ -84,8 +87,8 @@ class BleGattService: NSObject, CBPeripheralManagerDelegate {
             // Either initial start or recovery after iOS suspended/killed the app
             pendingStart = false
             subscribedCentrals.removeAll()
+            outbox.removeAll()
             setupService()
-            startAdvertising()
         }
     }
 
@@ -96,7 +99,10 @@ class BleGattService: NSObject, CBPeripheralManagerDelegate {
     ) {
         if let error = error {
             print("[BleGattService] Failed to add service: \(error.localizedDescription)")
+            return
         }
+        // Not before: a phone that connects at once would find nothing here.
+        if isStarted { startAdvertising() }
     }
 
     func peripheralManagerDidStartAdvertising(
@@ -130,6 +136,7 @@ class BleGattService: NSObject, CBPeripheralManagerDelegate {
         didUnsubscribeFrom characteristic: CBCharacteristic
     ) {
         subscribedCentrals.removeAll { $0.identifier == central.identifier }
+        if subscribedCentrals.isEmpty { outbox.removeAll() }
         onDeviceDisconnected?(central.identifier.uuidString)
     }
 
@@ -145,14 +152,16 @@ class BleGattService: NSObject, CBPeripheralManagerDelegate {
                 let address = request.central.identifier.uuidString
                 onMessageReceived?(bytes, address)
             }
-            // Always respond success
-            peripheral.respond(to: request, withResult: .success)
+        }
+        // Once for all of them, as Apple asks.
+        if let first = requests.first {
+            peripheral.respond(to: first, withResult: .success)
         }
     }
 
     // Transmit queue has space again
     func peripheralManagerIsReady(toUpdateSubscribers peripheral: CBPeripheralManager) {
-        // Could retry pending notifications here if we implemented a queue
+        sendWaiting()
     }
 
     // MARK: - Private

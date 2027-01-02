@@ -81,6 +81,8 @@ import UserNotifications
                         details: nil
                     ))
                 }
+            case "packetSize":
+                result(self?.gattService?.packetSize() ?? 0)
             case "getConnectedDevices":
                 let addresses = self?.gattService?.getConnectedAddresses() ?? []
                 result(addresses)

@@ -94,6 +94,8 @@ if a decision is needed.
 - [x] Profile: the clock and battery are readable; Radar's subtitle fits
 - [x] A dropped call gets a fair chance to come back: up to 45 seconds, each try
   has time to finish, and the phone that was away asks for a new one at once
+- [x] Long Bluetooth messages are split into packets: between iPhone and Android
+  every chat message was too long for one and never arrived
 - [x] No call relay (TURN) login in the app any more: the server hands signed-in
   phones one that expires. Without it calls use STUN only. An answered call
   says "Connecting…" until the phones reach each other, and says so if not
@@ -103,11 +105,11 @@ if a decision is needed.
 
 ## Next, in order
 
-- [ ] **Waiting for account owner** — call relay (TURN), last steps: on Render set
-  `TURN_DOMAIN` and make sure `TURN_API_KEY` is the account's **Secret key**
-  (`backend/.env.example` says where both are), deploy, check `calls/ice/`, then
-  a real call between two networks. Switch the old login off at the provider:
-  it is still in the git history and in older builds
+- [ ] **Waiting for a real call** — call relay (TURN): the live server hands out
+  a temporary login and the relay accepts it (checked Jan 2). Still to do: a call
+  between Wi-Fi and mobile data, and switching the old login off at the provider
+- [ ] **Waiting for a phone test** — Bluetooth between iPhone and Android, side by
+  side, both with Reach open: found on Radar, messages both ways, campfire
 - [ ] **Waiting for a Mac or a test build** — iPhone: move AppDelegate to
   Apple's scene lifecycle; apps built with Xcode 27 may not launch without it.
   It changes how the app starts, so it can't be done blind. Plan: create and

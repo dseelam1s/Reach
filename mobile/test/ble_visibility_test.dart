@@ -24,6 +24,7 @@ void main() {
       if (call.method == 'start') {
         advertised.add(call.arguments['advertise'] as bool);
       }
+      if (call.method == 'packetSize') return 512;
       if (call.method == 'sendToAll') {
         broadcast.add(jsonDecode(
             utf8.decode((call.arguments['data'] as List).cast<int>())));
