@@ -26,6 +26,11 @@ class PeerSettingsService extends ChangeNotifier {
   bool isMuted(String pubkey) => (_mutedUntil[pubkey] ?? 0) > _now;
   List<String> get blocked => _blocked.toList();
 
+  /// People and groups.
+  List<String> get muted =>
+      [for (final e in _mutedUntil.entries) if (e.value > _now) e.key];
+  int muteEnd(String pubkey) => _mutedUntil[pubkey] ?? 0;
+
   /// Read the saved settings. Must finish before messages are processed.
   Future<void> load() async {
     List<Map<String, dynamic>> rows;

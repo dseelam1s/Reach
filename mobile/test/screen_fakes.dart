@@ -75,6 +75,11 @@ class FakePeers extends ChangeNotifier implements PeerSettingsService {
   @override
   List<String> get blocked => blockedKeys.toList();
   @override
+  List<String> get muted => mutedKeys.toList();
+  @override
+  int muteEnd(String pubkey) =>
+      isMuted(pubkey) ? PeerSettingsService.mutedForever : 0;
+  @override
   Future<void> setBlocked(String pubkey, bool blocked) async {
     blocked ? blockedKeys.add(pubkey) : blockedKeys.remove(pubkey);
     notifyListeners();

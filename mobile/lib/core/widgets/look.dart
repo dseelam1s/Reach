@@ -138,6 +138,109 @@ class FillOrScroll extends StatelessWidget {
   );
 }
 
+/// One setting: a coloured icon, what it is, how it is set now.
+class SettingRow extends StatelessWidget {
+  const SettingRow({
+    super.key,
+    required this.icon,
+    required this.color,
+    required this.title,
+    this.detail,
+    this.trailing,
+    required this.onTap,
+  }) : value = null,
+       onChanged = null;
+
+  const SettingRow.toggle({
+    super.key,
+    required this.icon,
+    required this.color,
+    required this.title,
+    this.detail,
+    required bool this.value,
+    required ValueChanged<bool> this.onChanged,
+  }) : trailing = null,
+       onTap = null;
+
+  final IconData icon;
+  final Color color;
+  final String title;
+  final String? detail;
+  final Widget? trailing; // instead of the arrow
+  final VoidCallback? onTap;
+  final bool? value;
+  final ValueChanged<bool>? onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final grey = isDark ? AppColors.darkTextMuted : AppColors.textMuted;
+    final on = value;
+    final row = Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      child: Row(
+        children: [
+          Container(
+            width: 38,
+            height: 38,
+            decoration: BoxDecoration(
+              color: color,
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Icon(icon, size: 20, color: Colors.white),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: const TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                if (detail != null)
+                  Text(
+                    detail!,
+                    style: TextStyle(fontSize: 12.5, height: 1.35, color: grey),
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          if (on != null)
+            Switch(
+              value: on,
+              onChanged: onChanged,
+              activeTrackColor: AppColors.unread,
+            )
+          else
+            trailing ?? Icon(Icons.chevron_right, size: 22, color: grey),
+        ],
+      ),
+    );
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Material(
+        color: isDark ? AppColors.darkCard : Colors.white,
+        elevation: isDark ? 0 : 1,
+        shadowColor: const Color(0x330A2550),
+        borderRadius: BorderRadius.circular(15),
+        clipBehavior: Clip.antiAlias,
+        // Read out as one thing: what it is and whether it is on.
+        child: MergeSemantics(
+          child: InkWell(
+            onTap: on == null ? onTap : () => onChanged!(!on),
+            child: row,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// A person in a list: Radar, Clink and blocked people.
 class PersonCard extends StatelessWidget {
   const PersonCard({

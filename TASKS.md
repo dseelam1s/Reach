@@ -118,7 +118,7 @@ if a decision is needed.
   - [x] Clink (the matching code needs new logic: ask first)
   - [x] Campfire room
   - [x] Calls: incoming, voice and video
-  - [ ] Profile and settings, blocked people
+  - [x] Profile and settings, blocked people
   - [ ] Onboarding
 - [ ] **Waiting for Durgareddy's decision** — Clink: the wireframe shows a
   six-digit code to compare on both phones before connecting. Today the tap

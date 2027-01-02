@@ -159,3 +159,18 @@ real phone unless it says so.
 
 - The list of exact package versions is now in git, so the test build, the
   iPhone build and the store build can't differ by accident.
+
+## New look 7: profile, settings, blocked people
+
+- Profile: my picture, name and number, then one row per setting with how it is
+  set now: Visible on Radar, Notifications (and a way to turn them on), Muted
+  chats, Key backup with "✓ Done", Blocked people, Embers, More settings, and
+  "Delete account" in red.
+- New: a list of muted chats. Before, a muted chat could only be found by
+  opening it.
+- Blocked people: says what blocking does, Unblock asks first, "+ Block someone"
+  picks from contacts.
+- Different from the wireframe on purpose: a number instead of "@aarav" (Reach
+  has no usernames); no "Blocked 12 Dec" (the date isn't stored); and not
+  "can't see you on Radar", because a blocked person's phone still picks up
+  mine by Bluetooth. It says "you don't see them on Radar", which is true.

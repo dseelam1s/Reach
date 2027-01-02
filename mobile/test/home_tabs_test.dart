@@ -50,6 +50,10 @@ class _Peers extends ChangeNotifier implements PeerSettingsService {
   @override
   bool isBlocked(String pubkey) => false;
   @override
+  List<String> get muted => [];
+  @override
+  List<String> get blocked => [];
+  @override
   dynamic noSuchMethod(Invocation i) => super.noSuchMethod(i);
 }
 
