@@ -72,3 +72,14 @@ class VisibilityService extends ChangeNotifier {
     super.dispose();
   }
 }
+
+/// What the visibility switch means right now.
+String visibilityText({required bool visible, required bool synced}) {
+  final radar = visible
+      ? 'People can find you on the radar'
+      : 'You\'re hidden from the radar';
+  if (!synced) return '$radar. Search changes once you\'re online.';
+  return visible
+      ? '$radar and by search.'
+      : '$radar and search. People you chat with can still reach you.';
+}

@@ -4,11 +4,13 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:bitchat_messenger/core/labels.dart';
 import 'package:bitchat_messenger/core/theme.dart';
+import 'package:bitchat_messenger/core/visibility_service.dart';
 import 'package:bitchat_messenger/core/widgets/permission_ui.dart';
 import 'package:bitchat_messenger/features/contacts/models/contact.dart';
 import 'package:bitchat_messenger/features/chat/services/message_service.dart';
 import 'package:bitchat_messenger/features/calls/services/call_service.dart';
 import 'package:bitchat_messenger/features/chat/screens/chat_screen.dart';
+import 'package:bitchat_messenger/core/widgets/look.dart';
 import 'package:bitchat_messenger/core/widgets/peer_avatar.dart';
 import 'package:bitchat_messenger/features/campfire/screens/campfire_tab.dart';
 import 'package:bitchat_messenger/features/campfire/services/campfire_service.dart';
@@ -16,12 +18,11 @@ import 'package:bitchat_messenger/features/contacts/screens/clink_screen.dart';
 import 'package:bitchat_messenger/features/contacts/screens/people_search_sheet.dart';
 import 'package:share_plus/share_plus.dart';
 
-/// The Radar — BitChat's signature screen.
+/// The Radar: who is around, without internet.
 ///
-/// You are the coral beacon at the center. People currently in Bluetooth
-/// range appear as glowing dots in the inner band; people seen earlier
-/// (BLE history) fade in the outer band. Rings are signal presence, not
-/// meters. Works with zero internet — that's the point.
+/// I am in the middle. People in Bluetooth range are on the inner ring, people
+/// seen earlier on the outer one. That is all Bluetooth tells us, so there are
+/// no metres.
 class RadarScreen extends StatefulWidget {
   final MessageService messageService;
   final CallService? callService;
@@ -47,21 +48,19 @@ class _RadarPeer {
 }
 
 class _RadarScreenState extends State<RadarScreen>
-    with TickerProviderStateMixin {
+    with SingleTickerProviderStateMixin {
   Set<String> _nearby = {};
   List<Map<String, dynamic>> _history = [];
   Map<String, Contact> _contacts = {};
+  Set<String> _chats = {}; // people I have written with
   StreamSubscription? _nearbySub;
   StreamSubscription? _fireRadarSub;
   StreamSubscription? _burnSub;
-  late final AnimationController _pulse;
   late final AnimationController _sweep;
 
   @override
   void initState() {
     super.initState();
-    _pulse = AnimationController(vsync: this, duration: const Duration(seconds: 2))
-      ..repeat();
     // Slow sweep — an instrument scanning, not a spinner.
     _sweep =
         AnimationController(vsync: this, duration: const Duration(seconds: 6))
@@ -93,7 +92,6 @@ class _RadarScreenState extends State<RadarScreen>
 
   @override
   void dispose() {
-    _pulse.dispose();
     _sweep.dispose();
     _nearbySub?.cancel();
     _fireRadarSub?.cancel();
@@ -109,12 +107,6 @@ class _RadarScreenState extends State<RadarScreen>
     openCampfire(context, fs, widget.messageService);
   }
 
-  Future<void> _onFirePressed() async {
-    final fs = widget.campfireService;
-    if (fs == null) return;
-    await lightOrOpenCampfire(context, fs, widget.messageService);
-  }
-
   void _showFlameSheet(NearbyFire flame) {
     final fs = widget.campfireService;
     if (fs == null) return;
@@ -128,9 +120,12 @@ class _RadarScreenState extends State<RadarScreen>
 
   Future<void> _loadContacts() async {
     final contacts = await widget.messageService.dbService.getContacts();
-    if (mounted) {
-      setState(() => _contacts = {for (final c in contacts) c.pubkey: c});
-    }
+    final last = await widget.messageService.getLastMessages();
+    if (!mounted) return;
+    setState(() {
+      _contacts = {for (final c in contacts) c.pubkey: c};
+      _chats = last.keys.toSet();
+    });
   }
 
   String _nameFor(String pubkey, {String? fallback}) {
@@ -175,7 +170,7 @@ class _RadarScreenState extends State<RadarScreen>
   /// small hash-based jitter so it doesn't look mechanical. No RSSI in v1 —
   /// the band conveys "in range vs seen earlier", not distance.
   Offset _positionFor(String pubkey, int indexInBand, int bandCount,
-      Offset center, double bandRadius) {
+      Offset center, double bandRadius, {double turn = 0}) {
     var h = 0;
     for (final unit in pubkey.codeUnits) {
       h = (h * 31 + unit) & 0x7fffffff;
@@ -183,16 +178,17 @@ class _RadarScreenState extends State<RadarScreen>
     final base = 2 * math.pi * indexInBand / math.max(bandCount, 1);
     final jitterA = ((h % 100) / 100 - 0.5) * (math.pi / math.max(bandCount, 3));
     // Start offset keeps the first dot away from 12 o'clock, where the
-    // band labels (IN RANGE / SEEN EARLIER) live.
-    final angle = base + jitterA - math.pi / 2 + 0.6;
+    // ring labels are.
+    final angle = base + jitterA - math.pi / 2 + 0.6 + turn;
     final jitterR = 0.85 + ((h >> 12) % 100) / 100 * 0.2; // 0.85–1.05
     final r = bandRadius * jitterR;
     return Offset(center.dx + r * math.cos(angle), center.dy + r * math.sin(angle));
   }
 
   String _agoLabel(int? ms) {
-    if (ms == null) return 'seen earlier';
+    if (ms == null) return 'earlier';
     final diff = DateTime.now().difference(DateTime.fromMillisecondsSinceEpoch(ms));
+    if (diff.inMinutes < 1) return 'just now';
     if (diff.inMinutes < 60) return '${diff.inMinutes}m ago';
     if (diff.inHours < 24) return '${diff.inHours}h ago';
     return '${diff.inDays}d ago';
@@ -249,7 +245,7 @@ class _RadarScreenState extends State<RadarScreen>
                     localPath: _contacts[peer.pubkey]?.profilePictureLocalPath,
                     picUrl: _contacts[peer.pubkey]?.profilePictureUrl,
                     size: 48,
-                    bgColor: peer.live ? AppColors.primary : AppColors.textMuted,
+                    bgColor: personColor(peer.pubkey),
                   ),
                   const SizedBox(width: 12),
                   Expanded(
@@ -261,12 +257,16 @@ class _RadarScreenState extends State<RadarScreen>
                         const SizedBox(height: 2),
                         Text(
                           peer.live
-                              ? '● in range · bluetooth'
-                              : 'last seen ${_agoLabel(peer.lastSeenMs)}',
+                              ? 'In range · Bluetooth'
+                              : 'Seen ${_agoLabel(peer.lastSeenMs)}',
                           style: TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.w600,
-                            color: peer.live ? AppColors.coral : AppColors.textMuted,
+                            color: peer.live && !isDark
+                                ? AppColors.primary
+                                : (isDark
+                                    ? AppColors.darkTextMuted
+                                    : AppColors.textMuted),
                           ),
                         ),
                       ],
@@ -337,35 +337,59 @@ class _RadarScreenState extends State<RadarScreen>
 
   // ── Build ────────────────────────────────────────────────────────────────
 
+  Future<void> _toggleVisible() async {
+    final visibility = widget.messageService.visibility;
+    // It applies at once; the server may take a while to hear of it.
+    await visibility
+        .setVisible(!visibility.visible)
+        .timeout(const Duration(seconds: 2), onTimeout: () {});
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(
+          content: Text(visibilityText(
+              visible: visibility.visible, synced: visibility.synced))));
+  }
+
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
     final peers = _buildPeers();
-    final liveCount = _nearby.where((p) => !_isBlocked(p)).length;
+    final visibility = widget.messageService.visibility;
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Radar',
-            style: TextStyle(fontWeight: FontWeight.w700, fontSize: 22, letterSpacing: -0.5)),
+        title: const Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Radar'),
+            Text('People with Reach near you',
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                    fontSize: 12,
+                    letterSpacing: 0,
+                    fontWeight: FontWeight.w500,
+                    color: Color(0xE6FFFFFF))),
+          ],
+        ),
         actions: [
-          if (widget.campfireService != null)
-            IconButton(
-              icon: Icon(
-                (widget.campfireService!.inFire ||
-                        widget.campfireService!.pendingBurn != null)
-                    ? Icons.local_fire_department
-                    : Icons.local_fire_department_outlined,
-                size: 24,
-                color: (widget.campfireService!.inFire ||
-                        widget.campfireService!.pendingBurn != null)
-                    ? AppColors.amberSoft
-                    : null,
+          ListenableBuilder(
+            listenable: visibility,
+            builder: (_, __) => Semantics(
+              button: true,
+              label: visibility.visible ? 'Hide me' : 'Show me',
+              child: InkWell(
+                borderRadius: BorderRadius.circular(999),
+                onTap: _toggleVisible,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                      horizontal: 4, vertical: 12),
+                  child: visibility.visible
+                      ? const Pill('● Visible', tone: Tone.green)
+                      : const Pill('Hidden', icon: Icons.visibility_off),
+                ),
               ),
-              tooltip: widget.campfireService!.inFire
-                  ? 'Back to your campfire'
-                  : 'Light a campfire',
-              onPressed: _onFirePressed,
             ),
+          ),
           IconButton(
             icon: const Icon(Icons.smartphone, size: 22),
             tooltip: 'Clink — tap phones to swap contacts',
@@ -382,323 +406,179 @@ class _RadarScreenState extends State<RadarScreen>
             tooltip: 'Find someone by name or ID',
             onPressed: _showSearch,
           ),
-          const SizedBox(width: 4),
         ],
       ),
-      body: Column(
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(14, 12, 14, 24),
         children: [
-          NearbyStatus(
-            ready: Padding(
-            padding: const EdgeInsets.fromLTRB(20, 0, 20, 0),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    liveCount == 0
-                        ? 'No one in range — radar sees people nearby, no internet needed'
-                        : '$liveCount ${liveCount == 1 ? 'person' : 'people'} in range · no internet needed',
-                    style: TextStyle(
-                      fontSize: 12.5,
-                      color: isDark ? AppColors.darkTextMuted : AppColors.textMuted,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            ),
-          ),
-          Expanded(
-            child: LayoutBuilder(
-              builder: (context, constraints) {
-                final size = Size(constraints.maxWidth, constraints.maxHeight);
-                final center = Offset(size.width / 2, size.height * 0.46);
-                final bandLive = math.min(size.width, size.height) * 0.26;
-                final bandHistory = math.min(size.width, size.height) * 0.42;
-
-                return Stack(
-                  clipBehavior: Clip.hardEdge,
-                  children: [
-                    // Rings + live sweep
-                    Positioned.fill(
-                      child: AnimatedBuilder(
-                        animation: _sweep,
-                        builder: (_, __) => CustomPaint(
-                          painter: _RingsPainter(
-                            center: center,
-                            radii: [bandLive, bandHistory],
-                            isDark: isDark,
-                            sweep: _sweep.value,
-                          ),
-                        ),
-                      ),
-                    ),
-                    // Band labels
-                    Positioned(
-                      left: 0,
-                      right: 0,
-                      top: center.dy - bandLive - 18,
-                      child: Center(
-                        child: Text('IN RANGE',
-                            style: TextStyle(
-                              fontSize: 9,
-                              letterSpacing: 1.5,
-                              fontWeight: FontWeight.w700,
-                              color: (isDark ? AppColors.darkTextMuted : AppColors.textMuted)
-                                  .withAlpha(160),
-                            )),
-                      ),
-                    ),
-                    Positioned(
-                      left: 0,
-                      right: 0,
-                      top: center.dy - bandHistory - 18,
-                      child: Center(
-                        child: Text('SEEN EARLIER',
-                            style: TextStyle(
-                              fontSize: 9,
-                              letterSpacing: 1.5,
-                              fontWeight: FontWeight.w700,
-                              color: (isDark ? AppColors.darkTextMuted : AppColors.textMuted)
-                                  .withAlpha(110),
-                            )),
-                      ),
-                    ),
-
-                    // Center beacon (me) with pulse
-                    Positioned(
-                      left: center.dx - 40,
-                      top: center.dy - 40,
-                      width: 80,
-                      height: 80,
-                      child: AnimatedBuilder(
-                        animation: _pulse,
-                        builder: (_, __) {
-                          final t = _pulse.value;
-                          return Stack(
-                            alignment: Alignment.center,
-                            children: [
-                              Container(
-                                width: 24 + 56 * t,
-                                height: 24 + 56 * t,
-                                decoration: BoxDecoration(
-                                  shape: BoxShape.circle,
-                                  border: Border.all(
-                                    color: AppColors.coral.withAlpha(((1 - t) * 130).round()),
-                                    width: 2,
-                                  ),
-                                ),
-                              ),
-                              Container(
-                                width: 18,
-                                height: 18,
-                                decoration: BoxDecoration(
-                                  shape: BoxShape.circle,
-                                  color: AppColors.coral,
-                                  boxShadow: [
-                                    BoxShadow(
-                                      color: AppColors.coral.withAlpha(140),
-                                      blurRadius: 14,
-                                      spreadRadius: 2,
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ],
-                          );
-                        },
-                      ),
-                    ),
-                    Positioned(
-                      left: center.dx - 30,
-                      top: center.dy + 24,
-                      width: 60,
-                      child: Center(
-                        child: Text('YOU',
-                            style: TextStyle(
-                              fontSize: 10,
-                              fontWeight: FontWeight.w700,
-                              letterSpacing: 1,
-                              color: AppColors.coralSoft,
-                            )),
-                      ),
-                    ),
-
-                    // Peer dots — indexed per band for even spacing
-                    ...() {
-                      final livePeers = peers.where((p) => p.live).toList();
-                      final histPeers = peers.where((p) => !p.live).toList();
-                      final dots = <Widget>[];
-                      for (var i = 0; i < livePeers.length; i++) {
-                        dots.add(_buildPeerDot(
-                          livePeers[i],
-                          _positionFor(livePeers[i].pubkey, i,
-                              livePeers.length, center, bandLive),
-                          isDark,
-                        ));
-                      }
-                      for (var i = 0; i < histPeers.length; i++) {
-                        dots.add(_buildPeerDot(
-                          histPeers[i],
-                          _positionFor(histPeers[i].pubkey, i,
-                              histPeers.length, center, bandHistory),
-                          isDark,
-                        ));
-                      }
-                      return dots;
-                    }(),
-
-                    // Campfire flames heard from people in range
-                    ...() {
-                      final fires =
-                          widget.campfireService?.nearbyFires ?? const <NearbyFire>[];
-                      final flames = <Widget>[];
-                      for (var i = 0; i < fires.length && i < 2; i++) {
-                        final f = fires[i];
-                        final pos = _positionFor(
-                            f.fireId, i, fires.length, center, bandLive * 0.62);
-                        flames.add(Positioned(
-                          left: pos.dx - 34,
-                          top: pos.dy - 34,
-                          width: 68,
-                          child: GestureDetector(
-                            onTap: () => _showFlameSheet(f),
-                            child: Column(mainAxisSize: MainAxisSize.min, children: [
-                              Container(
-                                width: 46,
-                                height: 46,
-                                alignment: Alignment.center,
-                                decoration: BoxDecoration(
-                                  shape: BoxShape.circle,
-                                  color: AppColors.coral.withAlpha(30),
-                                  boxShadow: [
-                                    BoxShadow(
-                                      color: AppColors.coral.withAlpha(70),
-                                      blurRadius: 16,
-                                      spreadRadius: 2,
-                                    ),
-                                  ],
-                                ),
-                                child: const Text('🔥',
-                                    style: TextStyle(fontSize: 22)),
-                              ),
-                              const SizedBox(height: 2),
-                              Text('Campfire · ${f.count}',
-                                  style: const TextStyle(
-                                      fontSize: 9.5,
-                                      fontWeight: FontWeight.w800,
-                                      color: AppColors.coral)),
-                            ]),
-                          ),
-                        ));
-                      }
-                      return flames;
-                    }(),
-
-                    // Empty state: give the screen a job — invite people.
-                    if (peers.isEmpty)
-                      Positioned(
-                        left: 40,
-                        right: 40,
-                        bottom: 24,
-                        child: Column(
-                          children: [
-                            Text(
-                              'People running Reach appear here when they\'re nearby — same room, same street.',
-                              textAlign: TextAlign.center,
-                              style: TextStyle(
-                                fontSize: 12.5,
-                                height: 1.5,
-                                color: isDark
-                                    ? AppColors.darkTextMuted
-                                    : AppColors.textMuted,
-                              ),
-                            ),
-                            const SizedBox(height: 14),
-                            GestureDetector(
-                              onTap: () {
-                                final pubkey =
-                                    widget.messageService.publicKey;
-                                if (pubkey == null) return;
-                                SharePlus.instance.share(ShareParams(
-                                  text:
-                                      'Find me on Reach — my ID is #${Contact.shortIdFor(pubkey)}',
-                                ));
-                              },
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(
-                                    horizontal: 20, vertical: 11),
-                                decoration: BoxDecoration(
-                                  color: AppColors.primary,
-                                  borderRadius: BorderRadius.circular(999),
-                                ),
-                                child: const Text(
-                                  'Invite a friend',
-                                  style: TextStyle(
-                                    color: Colors.white,
-                                    fontWeight: FontWeight.w700,
-                                    fontSize: 13.5,
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                  ],
-                );
-              },
-            ),
-          ),
+          const NearbyStatus(ready: SizedBox.shrink()),
+          _buildRadar(peers),
+          const SizedBox(height: 10),
+          for (final peer in peers) _buildPerson(peer),
+          if (peers.isEmpty) _buildEmpty(),
+          const SizedBox(height: 6),
+          const Center(
+              child: Pill('Only people who chose to be visible appear')),
         ],
       ),
     );
   }
 
-  Widget _buildPeerDot(_RadarPeer peer, Offset pos, bool isDark) {
-    const dotSize = 44.0;
-    final color = _dotColor(peer.pubkey);
-    final contact = _contacts[peer.pubkey];
-    return Positioned(
-      left: pos.dx - dotSize / 2,
-      top: pos.dy - dotSize / 2,
-      child: GestureDetector(
-        onTap: () => _showPeerCard(peer),
-        child: Opacity(
-          opacity: peer.live ? 1.0 : 0.45,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              PeerAvatar(
-                name: peer.name,
-                localPath: contact?.profilePictureLocalPath,
-                picUrl: contact?.profilePictureUrl,
-                size: dotSize,
-                bgColor: color,
-                border: peer.live
-                    ? Border.all(color: AppColors.coral, width: 2.5)
-                    : Border.all(
-                        color: (isDark ? AppColors.darkTextMuted : AppColors.textMuted)
-                            .withAlpha(120),
-                        width: 1.5),
-                boxShadow: peer.live
-                    ? [
-                        BoxShadow(
-                          color: AppColors.coral.withAlpha(90),
-                          blurRadius: 12,
-                          spreadRadius: 1,
-                        ),
-                      ]
-                    : null,
-              ),
-              const SizedBox(height: 3),
-              Text(
-                shorten(peer.name, 11),
-                style: TextStyle(
-                  fontSize: 10.5,
-                  fontWeight: FontWeight.w600,
-                  color: isDark ? AppColors.darkTextSecondary : AppColors.textSecondary,
+  Widget _buildRadar(List<_RadarPeer> peers) {
+    const height = 300.0;
+    return Container(
+      height: height,
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(20),
+        gradient: const RadialGradient(
+          radius: 0.72,
+          colors: [Color(0xFF123F7D), Color(0xFF071D3A)],
+        ),
+      ),
+      child: LayoutBuilder(builder: (context, constraints) {
+        final width = constraints.maxWidth;
+        final center = Offset(width / 2, height / 2);
+        final outer = math.min(width, height) * 0.45;
+        final inRange = outer * 0.64;
+        final earlier = outer * 0.94;
+        final live = peers.where((p) => p.live).toList();
+        final history = peers.where((p) => !p.live).toList();
+        final fires = (widget.campfireService?.nearbyFires ??
+                const <NearbyFire>[])
+            .take(2)
+            .toList();
+        return Stack(
+          children: [
+            Positioned.fill(
+              child: AnimatedBuilder(
+                animation: _sweep,
+                builder: (_, __) => CustomPaint(
+                  painter: _RingsPainter(
+                    radii: [outer * 0.38, inRange, outer],
+                    sweep: MediaQuery.disableAnimationsOf(context)
+                        ? null
+                        : _sweep.value,
+                  ),
                 ),
               ),
+            ),
+            for (final (label, radius) in [
+              ('IN RANGE', inRange),
+              ('SEEN EARLIER', outer),
+            ])
+              Positioned(
+                left: 0,
+                right: 0,
+                top: center.dy - radius + 3,
+                child: Text(label,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                        fontSize: 8.5,
+                        letterSpacing: 1.2,
+                        fontWeight: FontWeight.w700,
+                        color: Color(0xB3BFDBFE))),
+              ),
+            Positioned(
+              left: center.dx - 23,
+              top: center.dy - 23,
+              child: Container(
+                width: 46,
+                height: 46,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: Colors.white,
+                  border: Border.all(color: AppColors.primary, width: 4),
+                ),
+                child: const Text('You',
+                    style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w900,
+                        color: AppColors.primary)),
+              ),
+            ),
+            for (final (i, peer) in history.indexed)
+              _buildPin(
+                peer,
+                _positionFor(
+                    peer.pubkey, i, history.length, center, earlier,
+                    turn: math.pi / 2), // not behind the people in range
+                width,
+              ),
+            for (final (i, peer) in live.indexed)
+              _buildPin(
+                peer,
+                _positionFor(peer.pubkey, i, live.length, center, inRange),
+                width,
+              ),
+            for (final (i, f) in fires.indexed)
+              _pin(
+                _positionFor(
+                    f.fireId, i, fires.length, center, outer * 0.42),
+                width,
+                label: 'Campfire · ${f.count}',
+                onTap: () => _showFlameSheet(f),
+                child: Container(
+                  width: 34,
+                  height: 34,
+                  alignment: Alignment.center,
+                  decoration: const BoxDecoration(
+                      shape: BoxShape.circle, gradient: AppDepth.fireBar),
+                  child: const Text('🔥', style: TextStyle(fontSize: 17)),
+                ),
+              ),
+          ],
+        );
+      }),
+    );
+  }
+
+  Widget _buildPin(_RadarPeer peer, Offset at, double width) {
+    final contact = _contacts[peer.pubkey];
+    return _pin(
+      at,
+      width,
+      label: shorten(peer.name, 11),
+      faded: !peer.live,
+      onTap: () => _showPeerCard(peer),
+      child: PeerAvatar(
+        name: peer.name,
+        localPath: contact?.profilePictureLocalPath,
+        picUrl: contact?.profilePictureUrl,
+        size: 36,
+        bgColor: personColor(peer.pubkey),
+        border: Border.all(color: Colors.white, width: 2.5),
+      ),
+    );
+  }
+
+  /// Something on the radar with its name below, kept inside the edges.
+  Widget _pin(Offset at, double width,
+      {required Widget child,
+      required String label,
+      required VoidCallback onTap,
+      bool faded = false}) {
+    const size = 76.0;
+    return Positioned(
+      left: (at.dx - size / 2).clamp(0, width - size),
+      top: (at.dy - 18).clamp(2, 246),
+      width: size,
+      child: GestureDetector(
+        onTap: onTap,
+        child: Opacity(
+          opacity: faded ? 0.6 : 1,
+          child: Column(
+            children: [
+              child,
+              const SizedBox(height: 3),
+              Text(label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w700,
+                      color: Colors.white)),
             ],
           ),
         ),
@@ -706,112 +586,107 @@ class _RadarScreenState extends State<RadarScreen>
     );
   }
 
-  // Same palette + hash as chats/contacts so a person keeps one color everywhere.
-  static const _dotPalette = [
-    Color(0xFF3D5AFE), Color(0xFF00A8B5), Color(0xFFFF5C39),
-    Color(0xFF7C4DFF), Color(0xFF0091EA), Color(0xFFFF8F00),
-    Color(0xFF2E9E5B), Color(0xFFD81B60), Color(0xFF5C74FF),
-    Color(0xFF00B8D4),
-  ];
+  Widget _buildPerson(_RadarPeer peer) {
+    final contact = _contacts[peer.pubkey];
+    final chatting = _chats.contains(peer.pubkey);
+    final where = peer.live
+        ? (chatting ? 'In range · already chatting' : 'In range · Bluetooth')
+        : 'Seen ${_agoLabel(peer.lastSeenMs)}';
+    return PersonCard(
+      onTap: () => _showPeerCard(peer),
+      avatar: PeerAvatar(
+        name: peer.name,
+        localPath: contact?.profilePictureLocalPath,
+        picUrl: contact?.profilePictureUrl,
+        size: 42,
+        bgColor: personColor(peer.pubkey),
+      ),
+      name: peer.name,
+      detail: where,
+      action: PillButton(
+        chatting ? 'Open' : 'Say hi',
+        soft: chatting,
+        onPressed: () => _openChat(peer.pubkey, peer.name),
+      ),
+    );
+  }
 
-  Color _dotColor(String pubkey) {
-    var h = 0;
-    for (final unit in pubkey.codeUnits) {
-      h = (h * 31 + unit) & 0x7fffffff;
-    }
-    return _dotPalette[h % _dotPalette.length];
+  /// Give the screen a job: invite people.
+  Widget _buildEmpty() {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
+      child: Column(
+        children: [
+          Text(
+            'No one here yet. People with Reach appear when they\'re nearby: '
+            'same room, same street. No internet needed.',
+            textAlign: TextAlign.center,
+            style: TextStyle(
+                fontSize: 13,
+                height: 1.5,
+                color: isDark ? AppColors.darkTextMuted : AppColors.textMuted),
+          ),
+          const SizedBox(height: 12),
+          FilledButton(
+            onPressed: () {
+              final pubkey = widget.messageService.publicKey;
+              if (pubkey == null) return;
+              SharePlus.instance.share(ShareParams(
+                text:
+                    'Find me on Reach — my ID is #${Contact.shortIdFor(pubkey)}',
+              ));
+            },
+            child: const Text('Invite a friend'),
+          ),
+        ],
+      ),
+    );
   }
 }
 
 class _RingsPainter extends CustomPainter {
-  final Offset center;
+  const _RingsPainter({required this.radii, required this.sweep});
+
   final List<double> radii;
-  final bool isDark;
 
-  /// 0→1 rotation phase driving the sweep arm.
-  final double sweep;
-
-  _RingsPainter({
-    required this.center,
-    required this.radii,
-    required this.isDark,
-    this.sweep = 0,
-  });
+  /// 0 to 1, once around. Null: standing still.
+  final double? sweep;
 
   @override
   void paint(Canvas canvas, Size size) {
-    final base = isDark ? AppColors.primaryDark : AppColors.primary;
-    final live = radii[0];
-    final hist = radii[1];
-
-    // ── Ambient glow under the beacon ────────────────────────────────────
-    canvas.drawCircle(
-      center,
-      live * 1.05,
-      Paint()
-        ..shader = RadialGradient(colors: [
-          AppColors.coral.withValues(alpha: isDark ? 0.16 : 0.10),
-          AppColors.coral.withValues(alpha: 0.0),
-        ]).createShader(Rect.fromCircle(center: center, radius: live * 1.05)),
-    );
-
-    // ── Rings: solid inner, softer mid, dashed outer ─────────────────────
-    canvas.drawCircle(
-      center,
-      live,
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.2
-        ..color = base.withValues(alpha: isDark ? 0.26 : 0.20),
-    );
-    canvas.drawCircle(
-      center,
-      (live + hist) / 2,
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1
-        ..color = base.withValues(alpha: isDark ? 0.14 : 0.10),
-    );
-    _dashedCircle(canvas, hist,
-        base.withValues(alpha: isDark ? 0.16 : 0.12));
-
-    // ── Sweep arm: the detail that makes it read as a live instrument ────
-    final angle = sweep * 2 * math.pi;
-    canvas.drawArc(
-      Rect.fromCircle(center: center, radius: hist),
-      angle,
-      math.pi / 3,
-      true,
-      Paint()
-        ..shader = SweepGradient(
-          startAngle: angle,
-          endAngle: angle + math.pi / 3,
-          colors: [
-            AppColors.coral.withValues(alpha: 0.0),
-            AppColors.coral.withValues(alpha: isDark ? 0.20 : 0.13),
-          ],
-        ).createShader(Rect.fromCircle(center: center, radius: hist)),
-    );
-  }
-
-  void _dashedCircle(Canvas canvas, double r, Color color) {
-    final paint = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1
-      ..strokeCap = StrokeCap.round
-      ..color = color;
-    const dashes = 72;
-    const arc = (2 * math.pi) / dashes;
-    for (var i = 0; i < dashes; i += 2) {
-      canvas.drawArc(Rect.fromCircle(center: center, radius: r), i * arc,
-          arc * 0.55, false, paint);
+    final center = size.center(Offset.zero);
+    for (final radius in radii) {
+      canvas.drawCircle(
+          center,
+          radius,
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1.5
+            ..color = const Color(0x7393C5FD));
     }
+    final turn = sweep;
+    if (turn == null) return;
+    const width = math.pi * 70 / 180;
+    final circle = Rect.fromCircle(center: center, radius: radii.last);
+    canvas.save();
+    canvas.translate(center.dx, center.dy);
+    canvas.rotate(turn * 2 * math.pi);
+    canvas.translate(-center.dx, -center.dy);
+    canvas.drawArc(
+        circle,
+        0.03, // at 0 the gradient starts over, which shows as a line
+        width - 0.03,
+        true,
+        Paint()
+          ..shader = const SweepGradient(
+            endAngle: width,
+            colors: [Color(0x0060A5FA), Color(0x8060A5FA)],
+          ).createShader(circle));
+    canvas.restore();
   }
 
   @override
   bool shouldRepaint(_RingsPainter old) =>
-      old.center != center ||
-      old.radii != radii ||
-      old.isDark != isDark ||
-      old.sweep != sweep;
+      old.sweep != sweep || old.radii.last != radii.last;
 }

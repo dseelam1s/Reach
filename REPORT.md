@@ -93,3 +93,13 @@ real phone unless it says so.
 - Not shown: "Delivered to 4 of 6", "4 online" and a call button. The server
   counts neither, and there are no group calls. Replies in groups don't exist
   yet either.
+
+## New look 4: Radar
+
+- Dark-blue radar with rings and a turning sweep, me in the middle, a card per
+  person with "Say hi" or "Open" (already chatting), and a green "● Visible"
+  button in the top bar that hides or shows me.
+- Two rings, "In range" and "Seen earlier", instead of metres: Bluetooth can't
+  measure distance honestly.
+- The fire button is gone from the top bar (Campfire has its own tab). Fires
+  nearby still show on the radar.

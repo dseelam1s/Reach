@@ -106,6 +106,99 @@ class Pill extends StatelessWidget {
   }
 }
 
+/// A person in a list: Radar, Clink and blocked people.
+class PersonCard extends StatelessWidget {
+  const PersonCard({
+    super.key,
+    required this.avatar,
+    required this.name,
+    this.detail,
+    this.action,
+    this.onTap,
+  });
+
+  final Widget avatar;
+  final String name;
+  final String? detail;
+  final Widget? action;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Material(
+        color: isDark ? AppColors.darkCard : Colors.white,
+        elevation: isDark ? 0 : 1,
+        shadowColor: const Color(0x330A2550),
+        borderRadius: BorderRadius.circular(16),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            child: Row(
+              children: [
+                avatar,
+                const SizedBox(width: 11),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                              fontSize: 15, fontWeight: FontWeight.w700)),
+                      if (detail != null)
+                        Text(detail!,
+                            style: TextStyle(
+                                fontSize: 12.5,
+                                color: isDark
+                                    ? AppColors.darkTextMuted
+                                    : AppColors.textMuted)),
+                    ],
+                  ),
+                ),
+                if (action != null) ...[const SizedBox(width: 8), action!],
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The small round-ended button on a [PersonCard].
+class PillButton extends StatelessWidget {
+  const PillButton(this.label,
+      {super.key, required this.onPressed, this.soft = false});
+
+  final String label;
+  final VoidCallback? onPressed;
+  final bool soft; // pale: not the main thing to do
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return FilledButton(
+      style: FilledButton.styleFrom(
+        minimumSize: const Size(0, 38),
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        shape: const StadiumBorder(),
+        backgroundColor: soft ? Tone.blue.ground(context) : theme.primaryColor,
+        foregroundColor: soft ? Tone.blue.text(context) : Colors.white,
+        textStyle: theme.textTheme.labelLarge!
+            .copyWith(fontSize: 13, fontWeight: FontWeight.w800),
+      ),
+      onPressed: onPressed,
+      child: Text(label),
+    );
+  }
+}
+
 /// How far a message I sent has come. Each step is only shown once it has
 /// really happened.
 class MessageTicks extends StatelessWidget {

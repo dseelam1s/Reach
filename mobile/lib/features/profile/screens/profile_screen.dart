@@ -7,6 +7,7 @@ import 'package:share_plus/share_plus.dart';
 import 'package:bitchat_messenger/core/labels.dart';
 import 'package:bitchat_messenger/core/demo_data.dart';
 import 'package:bitchat_messenger/core/read_receipts.dart';
+import 'package:bitchat_messenger/core/visibility_service.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:bitchat_messenger/core/theme.dart';
@@ -24,17 +25,6 @@ import 'package:bitchat_messenger/features/profile/screens/delete_account_dialog
 import 'package:bitchat_messenger/features/safety/safety_ui.dart';
 
 // ── Profile Screen (Tab: Me) ──────────────────────────────────────────────────
-
-/// What the visibility switch means right now.
-String visibilityText({required bool visible, required bool synced}) {
-  final radar = visible
-      ? 'People can find you on the radar'
-      : 'You\'re hidden from the radar';
-  if (!synced) return '$radar. Search changes once you\'re online.';
-  return visible
-      ? '$radar and by search.'
-      : '$radar and search. People you chat with can still reach you.';
-}
 
 class ProfileScreen extends StatefulWidget {
   final MessageService messageService;

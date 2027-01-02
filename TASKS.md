@@ -107,7 +107,7 @@ if a decision is needed.
   - [x] Chats list
   - [x] One-to-one chat, online and offline (banner, waiting bubbles)
   - [x] Group chat ("Delivered to 4 of 6" only if the server really counts it)
-  - [ ] Radar
+  - [x] Radar
   - [ ] Clink (the matching code needs new logic: ask first)
   - [ ] Campfire room
   - [ ] Calls: incoming, voice and video
