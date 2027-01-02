@@ -204,8 +204,8 @@ class Lab {
 
   Future<void> _bluetooth(int round) async {
     messages.setMode(AppConstants.modeOffline);
+    // Every round: a confirmation may be for one that went by internet later.
     for (final key in _everyone) {
-      if (_acked.contains('$key bluetooth text')) continue;
       await _send(key, 'bluetooth text',
           messages.sendMessage(key, 'lab bluetooth text'));
     }
