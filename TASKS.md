@@ -80,6 +80,8 @@ if a decision is needed.
   a call ended
 - [x] The call setup is sealed between the two phones, so the server can't
   listen in; the call screen now says "End-to-end encrypted"
+- [x] Every build uses the same package versions (`mobile/pubspec.lock` is in
+  git now)
 
 ## Next, in order
 
@@ -118,9 +120,6 @@ if a decision is needed.
   - [x] Calls: incoming, voice and video
   - [ ] Profile and settings, blocked people
   - [ ] Onboarding
-- [ ] Builds can change by themselves: `mobile/pubspec.lock` is not in git, so
-  each build may pick newer packages, and the iOS build cache can't tell when
-  something changed.
 - [ ] **Waiting for Durgareddy's decision** — Clink: the wireframe shows a
   six-digit code to compare on both phones before connecting. Today the tap
   itself connects, with 5 seconds to undo. Add the code (safer, one more

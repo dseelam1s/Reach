@@ -6,7 +6,6 @@ mobile/.flutter-plugins-dependencies
 mobile/.packages
 mobile/.pub-cache/
 mobile/.pub/
-mobile/pubspec.lock
 mobile/**/*.iml
 mobile/.idea/
 

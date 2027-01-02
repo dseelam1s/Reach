@@ -154,3 +154,8 @@ real phone unless it says so.
 - So the call screen may now say "End-to-end encrypted", as in the wireframe.
 - Both phones need the new build: a call between an old and a new build rings
   out without connecting.
+
+## Same packages in every build
+
+- The list of exact package versions is now in git, so the test build, the
+  iPhone build and the store build can't differ by accident.
