@@ -227,3 +227,12 @@ Not merged to `main`: that waits for the phone test and approval.
 - Tested with pretend phones, including lost messages and someone in between.
   The real tap needs two phones, both with the new build: an old and a new build
   don't find each other in Clink.
+
+## Live file storage, second check (Jan 1, 2027)
+
+- After the key was changed on Render: both uploads still fail (500) and deleting
+  the account still fails (503).
+- Progress: Backblaze accepts the key ID now (25 characters). It answers
+  "SignatureDoesNotMatch", so `S3_SECRET_KEY` doesn't belong to that key ID. The
+  signing is done by Amazon's own library, with the right region.
+- Left behind: a second empty "storage test" account on the test server.

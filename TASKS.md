@@ -91,13 +91,13 @@ if a decision is needed.
 ## Next, in order
 
 - [ ] **Waiting for account owner** — live server: photos, voice notes and
-  profile pictures fail, and accounts can't be deleted (checked Jan 1, 2027).
-  Backblaze answers "Malformed Access Key Id": `S3_ACCESS_KEY` on Render is 12
-  characters long, which is the account's own key ID, and that one doesn't work
-  for S3. In Backblaze create an **application key** for the bucket (read and
-  write), then on Render set `S3_ACCESS_KEY` to its keyID (25 characters) and
-  `S3_SECRET_KEY` to its applicationKey. Then send a photo and a voice note
-  between two phones, and delete a test account
+  profile pictures fail, and accounts can't be deleted (checked again Jan 1,
+  2027, after the key was changed). The key ID on Render is right now, but the
+  secret doesn't belong to it: Backblaze answers "SignatureDoesNotMatch". Set
+  `S3_SECRET_KEY` on Render to the applicationKey shown together with that
+  keyID. Backblaze shows it only once, so if it's lost, create a new application
+  key and set both values. Then send a photo and a voice note between two
+  phones, and delete a test account
 - [ ] **Waiting for account owner** — call relay (TURN): create a new login at
   the relay provider, set `TURN_URLS`, `TURN_USERNAME` and `TURN_CREDENTIAL` on
   Render (see `backend/.env.example`), then delete `builtInIceServers` from
