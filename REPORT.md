@@ -282,5 +282,6 @@ with the new app, over the live server. Still going on.
   had it back just as the other gave up. The caller started a new try every 5
   seconds, which cancels the one before, so a slower phone could never answer in
   time. Now each try gets 10 seconds, the phone that was away asks for a new one
-  as soon as it is back, and the limit is 45 seconds instead of 30. Tested with
-  pretend phones; the repeat on the Realme is still to come.
+  as soon as it is back, and the limit is 45 seconds instead of 30. Repeated on the
+  Realme: after 25 seconds without internet the same call came back.
+- Works: restoring an account on a new phone with ID and password.
