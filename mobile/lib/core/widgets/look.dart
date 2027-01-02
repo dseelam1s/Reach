@@ -106,6 +106,38 @@ class Pill extends StatelessWidget {
   }
 }
 
+/// A column that fills the screen, and scrolls where it doesn't fit.
+class FillOrScroll extends StatelessWidget {
+  const FillOrScroll({
+    super.key,
+    required this.children,
+    this.padding = const EdgeInsets.all(20),
+  });
+
+  final List<Widget> children; // a Spacer takes the room that is left
+  final EdgeInsets padding;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, box) => SingleChildScrollView(
+      child: ConstrainedBox(
+        constraints: BoxConstraints(minHeight: box.maxHeight),
+        child: IntrinsicHeight(
+          child: SafeArea(
+            child: Padding(
+              padding: padding,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: children,
+              ),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
 /// A person in a list: Radar, Clink and blocked people.
 class PersonCard extends StatelessWidget {
   const PersonCard({

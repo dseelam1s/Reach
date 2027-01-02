@@ -116,3 +116,16 @@ real phone unless it says so.
   leaves) and ticks (nobody confirms a message at a fire).
 - The old coral colour is gone from the whole app. Nearby is blue, fires are
   brown and amber.
+
+## New look 6: calls
+
+- Incoming, voice and video calls on dark blue: person in the middle, time and
+  "Internet" below, big round buttons. Switched-on buttons are white.
+- A video call shows who it is until their picture arrives, instead of a black
+  screen.
+- Fixed: after an hour the call time started again at 00:00, and a camera
+  switched off in one call was still marked as off in the next.
+- Not shown: "Good quality" (not measured) and a Video button in voice calls
+  (video can't be added to a running call yet).
+- The label says "Encrypted call", not "End-to-end encrypted": see the open
+  task about the call setup.

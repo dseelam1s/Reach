@@ -644,6 +644,7 @@ class CallService {
     _pendingCandidates.clear();
     _isMuted = false;
     _isSpeakerOn = false;
+    _isCameraOff = false;
     // Clear rate limit so a re-dial works immediately after a call ends
     if (call != null) _lastCallOfferTime.remove(call.remotePubkey);
 

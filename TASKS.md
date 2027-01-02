@@ -110,7 +110,7 @@ if a decision is needed.
   - [x] Radar
   - [x] Clink (the matching code needs new logic: ask first)
   - [x] Campfire room
-  - [ ] Calls: incoming, voice and video
+  - [x] Calls: incoming, voice and video
   - [ ] Profile and settings, blocked people
   - [ ] Onboarding
 - [ ] Calls: a short connection drop ends the call at once and gives no

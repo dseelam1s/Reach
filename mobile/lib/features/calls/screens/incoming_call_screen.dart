@@ -1,9 +1,8 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
-import 'package:bitchat_messenger/core/labels.dart';
 import 'package:bitchat_messenger/core/theme.dart';
-import 'package:bitchat_messenger/features/contacts/models/contact.dart';
 import 'package:bitchat_messenger/features/calls/services/call_service.dart';
+import 'package:bitchat_messenger/features/calls/screens/call_look.dart';
 import 'package:bitchat_messenger/features/calls/screens/in_call_screen.dart';
 
 class IncomingCallScreen extends StatefulWidget {
@@ -35,7 +34,7 @@ class _IncomingCallScreenState extends State<IncomingCallScreen>
       vsync: this,
       duration: const Duration(milliseconds: 1200),
     )..repeat(reverse: true);
-    _pulseAnimation = Tween<double>(begin: 1.0, end: 1.15).animate(
+    _pulseAnimation = Tween<double>(begin: 1.0, end: 1.08).animate(
       CurvedAnimation(parent: _pulseController, curve: Curves.easeInOut),
     );
 
@@ -93,138 +92,21 @@ class _IncomingCallScreenState extends State<IncomingCallScreen>
   }
 
   @override
-  Widget build(BuildContext context) {
-    final raw = widget.session.remoteName?.isNotEmpty == true
-        ? widget.session.remoteName!
-        : '#${Contact.shortIdFor(widget.session.remotePubkey)}';
-    final name = raw.isNotEmpty ? raw : '?';
-    final initial = nameInitial(name);
-
-    return Scaffold(
-      backgroundColor: AppColors.bg,
-      body: SafeArea(
-        child: Column(
-          children: [
-            const Spacer(flex: 2),
-
-            // Caller avatar with pulse
-            ScaleTransition(
-              scale: _pulseAnimation,
-              child: Container(
-                width: 110,
-                height: 110,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: AppColors.mint.withAlpha(20),
-                  border: Border.all(color: AppColors.mint.withAlpha(80), width: 2),
-                ),
-                child: Center(
-                  child: Text(
-                    initial,
-                    style: const TextStyle(
-                      fontSize: 44,
-                      fontWeight: FontWeight.w600,
-                      color: AppColors.mint,
-                    ),
-                  ),
-                ),
-              ),
-            ),
-
-            const SizedBox(height: 28),
-
-            Text(
-              name,
-              style: const TextStyle(
-                fontSize: 26,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              '#${Contact.shortIdFor(widget.session.remotePubkey)}',
-              style: const TextStyle(
-                fontSize: 14,
-                color: AppColors.mint,
-                fontWeight: FontWeight.w600,
-                letterSpacing: 2,
-              ),
-            ),
-            const SizedBox(height: 16),
-            Text(
-              widget.session.isVideo ? 'Incoming video call...' : 'Incoming voice call...',
-              style: const TextStyle(fontSize: 14),
-            ),
-
-            const Spacer(flex: 3),
-
-            // Accept / Decline buttons
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 60),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  // Decline
-                  _CallButton(
-                    icon: Icons.call_end,
-                    color: AppColors.error,
-                    label: 'Decline',
-                    onTap: _decline,
-                  ),
-                  // Accept
-                  _CallButton(
-                    icon: Icons.call,
-                    color: AppColors.mint,
-                    label: 'Accept',
-                    onTap: _accept,
-                  ),
-                ],
-              ),
-            ),
-
-            const SizedBox(height: 60),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _CallButton extends StatelessWidget {
-  final IconData icon;
-  final Color color;
-  final String label;
-  final VoidCallback onTap;
-
-  const _CallButton({
-    required this.icon,
-    required this.color,
-    required this.label,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      children: [
-        GestureDetector(
-          onTap: onTap,
-          child: Container(
-            width: 68,
-            height: 68,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              color: color,
-            ),
-            child: Icon(icon, color: Colors.white, size: 30),
+  Widget build(BuildContext context) => CallPage(
+        call: widget.session,
+        status: widget.session.isVideo
+            ? 'Incoming video call'
+            : 'Incoming voice call',
+        pulse: _pulseAnimation,
+        buttons: [
+          CallButton.end(label: 'Decline', onTap: _decline),
+          const SizedBox(),
+          CallButton(
+            icon: widget.session.isVideo ? Icons.videocam : Icons.call,
+            label: 'Accept',
+            color: AppColors.unread,
+            onTap: _accept,
           ),
-        ),
-        const SizedBox(height: 10),
-        Text(
-          label,
-          style: const TextStyle(fontSize: 13),
-        ),
-      ],
-    );
-  }
+        ],
+      );
 }

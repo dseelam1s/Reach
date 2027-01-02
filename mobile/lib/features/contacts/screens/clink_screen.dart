@@ -133,7 +133,7 @@ class _ClinkScreenState extends State<ClinkScreen>
     final theirName = only == null ? null : _nameOf(only);
     final muted = isDark ? AppColors.darkTextMuted : AppColors.textMuted;
 
-    return _page([
+    return FillOrScroll(children: [
       const SizedBox(height: 10),
       const Text('Clink to connect',
           textAlign: TextAlign.center,
@@ -202,25 +202,6 @@ class _ClinkScreenState extends State<ClinkScreen>
         ? '#${Contact.shortIdFor(pubkey)}'
         : name;
   }
-
-  /// Fills the screen, and scrolls where it doesn't fit.
-  Widget _page(List<Widget> children) => LayoutBuilder(
-        builder: (context, box) => SingleChildScrollView(
-          child: ConstrainedBox(
-            constraints: BoxConstraints(minHeight: box.maxHeight),
-            child: IntrinsicHeight(
-              child: SafeArea(
-                top: false,
-                minimum: const EdgeInsets.fromLTRB(20, 20, 20, 20),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: children,
-                ),
-              ),
-            ),
-          ),
-        ),
-      );
 
   /// Two phones leaning towards each other, a star where they touch.
   Widget _phones(Widget mine, Widget theirs) {
@@ -292,7 +273,7 @@ class _ClinkScreenState extends State<ClinkScreen>
   Widget _saved(bool isDark) {
     final m = _match!;
     final green = Tone.green.text(context);
-    return _page([
+    return FillOrScroll(children: [
       const Spacer(flex: 2),
       Center(
         child: PeerAvatar(
