@@ -152,11 +152,9 @@ void main() {
           onComplete: (_) async => done.add(1),
         ),
       ));
-      await tap(tester, 'Skip');
-      await tap(tester, 'Create New Identity');
       await tester.enterText(find.byType(TextField), 'Me');
       await tester.pump();
-      await tap(tester, 'Continue');
+      await tap(tester, 'Create my account');
       expect(find.text('Back up your account'), findsOneWidget);
       expect(done, isEmpty);
       return done;

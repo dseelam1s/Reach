@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:bitchat_messenger/core/labels.dart';
 import 'package:bitchat_messenger/core/theme.dart';
 import 'package:bitchat_messenger/core/key_manager.dart';
+import 'package:bitchat_messenger/core/widgets/chat_look.dart';
+import 'package:bitchat_messenger/core/widgets/look.dart';
 import 'package:bitchat_messenger/features/contacts/models/contact.dart';
 import 'package:bitchat_messenger/features/profile/screens/backup_form.dart';
 import 'package:bitchat_messenger/features/profile/services/backup_service.dart';
@@ -20,430 +23,338 @@ class OnboardingScreen extends StatefulWidget {
   State<OnboardingScreen> createState() => _OnboardingScreenState();
 }
 
-class _OnboardingScreenState extends State<OnboardingScreen> {
-  bool _introDone = false;
-  bool _showRestore = false;
-  bool _showNamePrompt = false;
-  bool _showBackup = false;
+enum _Step { welcome, backup, restore }
 
-  void _onKeysGenerated() {
-    setState(() => _showNamePrompt = true);
-  }
+class _OnboardingScreenState extends State<OnboardingScreen> {
+  _Step _step = _Step.welcome;
+
+  void _go(_Step step) => setState(() => _step = step);
 
   @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: AppColors.bg,
-      body: SafeArea(
-        child: AnimatedSwitcher(
-          duration: const Duration(milliseconds: 300),
-          transitionBuilder: (child, animation) => FadeTransition(
-            opacity: animation,
+  Widget build(BuildContext context) => AnimatedSwitcher(
+        duration: const Duration(milliseconds: 300),
+        child: switch (_step) {
+          _Step.welcome => _WelcomeView(
+              keyManager: widget.keyManager,
+              onCreated: () => _go(_Step.backup),
+              onRestore: () => _go(_Step.restore),
+            ),
+          _Step.backup => _BackupView(
+              keyManager: widget.keyManager,
+              onComplete: widget.onComplete,
+            ),
+          _Step.restore => _RestoreView(
+              keyManager: widget.keyManager,
+              onComplete: widget.onComplete,
+              onBack: () => _go(_Step.welcome),
+            ),
+        },
+      );
+}
+
+// ── Welcome ──────────────────────────────────────────────────────────────────
+
+/// The blue of the first screen, also while the app starts.
+class WelcomeGround extends StatelessWidget {
+  const WelcomeGround({super.key, required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => AnnotatedRegion<SystemUiOverlayStyle>(
+        value: SystemUiOverlayStyle.light,
+        child: Scaffold(
+          backgroundColor: const Color(0xFF073A86),
+          body: DecoratedBox(
+            decoration: const BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [AppColors.primary, Color(0xFF073A86)],
+              ),
+            ),
             child: child,
           ),
-          child: _showRestore
-              ? _RestoreView(
-                  key: const ValueKey('restore'),
-                  keyManager: widget.keyManager,
-                  onComplete: widget.onComplete,
-                  onBack: () => setState(() => _showRestore = false),
-                )
-              : _showBackup
-                  ? _BackupView(
-                      key: const ValueKey('backup'),
-                      keyManager: widget.keyManager,
-                      onComplete: widget.onComplete,
-                    )
-              : _showNamePrompt
-                  ? _NamePromptView(
-                      key: const ValueKey('name'),
-                      keyManager: widget.keyManager,
-                      onComplete: (_) async =>
-                          setState(() => _showBackup = true),
-                    )
-                  : !_introDone
-                      ? _IntroSlides(
-                          key: const ValueKey('intro'),
-                          onDone: () => setState(() => _introDone = true),
-                        )
-                      : _WelcomeView(
-                          key: const ValueKey('welcome'),
-                          keyManager: widget.keyManager,
-                          onKeysGenerated: _onKeysGenerated,
-                          onRestoreTapped: () => setState(() => _showRestore = true),
-                        ),
         ),
-      ),
-    );
-  }
-}
-
-// ── Intro slides ──────────────────────────────────────────────────────────────
-
-class _Slide {
-  final IconData icon;
-  final String title;
-  final String subtitle;
-
-  const _Slide({required this.icon, required this.title, required this.subtitle});
-}
-
-const _slides = [
-  _Slide(
-    icon: Icons.sensors,
-    title: 'Chat nearby\nwithout internet',
-    subtitle:
-        'Connect with people around you using Bluetooth.\nNo data plan, no Wi-Fi — it just works.',
-  ),
-  _Slide(
-    icon: Icons.lock_outline,
-    title: 'Private\nby design',
-    subtitle:
-        'Your messages are end-to-end encrypted.\nWe cannot read them — and neither can anyone else.',
-  ),
-  _Slide(
-    icon: Icons.public,
-    title: 'Works\neverywhere',
-    subtitle:
-        'Online or offline, in a city or a remote area —\nyour messages find a way through.',
-  ),
-];
-
-class _IntroSlides extends StatefulWidget {
-  final VoidCallback onDone;
-
-  const _IntroSlides({super.key, required this.onDone});
-
-  @override
-  State<_IntroSlides> createState() => _IntroSlidesState();
-}
-
-class _IntroSlidesState extends State<_IntroSlides> {
-  final _controller = PageController();
-  int _page = 0;
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  void _next() {
-    if (_page < _slides.length - 1) {
-      _controller.nextPage(
-        duration: const Duration(milliseconds: 350),
-        curve: Curves.easeInOut,
       );
-    } else {
-      widget.onDone();
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final isLast = _page == _slides.length - 1;
-
-    return Column(
-      children: [
-        // Skip link
-        Align(
-          alignment: Alignment.centerRight,
-          child: TextButton(
-            onPressed: widget.onDone,
-            child: Text(
-              'Skip',
-              style: TextStyle(
-                fontSize: 13,
-                color: AppColors.textMuted.withAlpha(180),
-              ),
-            ),
-          ),
-        ),
-
-        // Slides
-        Expanded(
-          child: PageView.builder(
-            controller: _controller,
-            onPageChanged: (i) => setState(() => _page = i),
-            itemCount: _slides.length,
-            itemBuilder: (_, i) => _SlidePage(slide: _slides[i]),
-          ),
-        ),
-
-        // Dot indicators
-        Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: List.generate(_slides.length, (i) {
-            final active = i == _page;
-            return AnimatedContainer(
-              duration: const Duration(milliseconds: 250),
-              margin: const EdgeInsets.symmetric(horizontal: 4),
-              width: active ? 20 : 6,
-              height: 6,
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(3),
-                color: active
-                    ? AppColors.primary
-                    : AppColors.primary.withAlpha(50),
-              ),
-            );
-          }),
-        ),
-        const SizedBox(height: 32),
-
-        // Next / Get Started button
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 28),
-          child: SizedBox(
-            width: double.infinity,
-            child: FilledButton(
-              onPressed: _next,
-              style: FilledButton.styleFrom(
-                backgroundColor: AppColors.primary,
-                foregroundColor: Colors.white,
-                shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(14)),
-                padding: const EdgeInsets.symmetric(vertical: 16),
-              ),
-              child: Text(
-                isLast ? 'Get Started' : 'Next',
-                style:
-                    const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
-              ),
-            ),
-          ),
-        ),
-        const SizedBox(height: 28),
-      ],
-    );
-  }
 }
 
-class _SlidePage extends StatelessWidget {
-  final _Slide slide;
-
-  const _SlidePage({required this.slide});
+class ReachLogo extends StatelessWidget {
+  const ReachLogo({super.key});
 
   @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 36),
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          // Icon container
-          Container(
-            width: 100,
-            height: 100,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              color: AppColors.primary.withAlpha(18),
-              border:
-                  Border.all(color: AppColors.primary.withAlpha(50), width: 1.5),
-            ),
-            child: Icon(slide.icon, size: 44, color: AppColors.primary),
-          ),
-          const SizedBox(height: 40),
-
-          Text(
-            slide.title,
-            textAlign: TextAlign.center,
-            style: const TextStyle(
-              fontSize: 28,
-              fontWeight: FontWeight.w700,
-              height: 1.2,
-              letterSpacing: -0.5,
-            ),
-          ),
-          const SizedBox(height: 16),
-
-          Text(
-            slide.subtitle,
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              fontSize: 14,
-              color: AppColors.textSecondary,
-              height: 1.6,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
+  Widget build(BuildContext context) => Container(
+        width: 80,
+        height: 80,
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(24),
+          boxShadow: const [
+            BoxShadow(
+                color: Color(0x40000000),
+                blurRadius: 30,
+                offset: Offset(0, 14)),
+          ],
+        ),
+        child: const Icon(Icons.sensors, size: 46, color: AppColors.primary),
+      );
 }
-
-// ── Welcome view ─────────────────────────────────────────────────────────────
 
 class _WelcomeView extends StatefulWidget {
-  final KeyManager keyManager;
-  final VoidCallback onKeysGenerated;
-  final VoidCallback onRestoreTapped;
-
   const _WelcomeView({
-    super.key,
     required this.keyManager,
-    required this.onKeysGenerated,
-    required this.onRestoreTapped,
+    required this.onCreated,
+    required this.onRestore,
   });
+
+  final KeyManager keyManager;
+  final VoidCallback onCreated;
+  final VoidCallback onRestore;
 
   @override
   State<_WelcomeView> createState() => _WelcomeViewState();
 }
 
 class _WelcomeViewState extends State<_WelcomeView> {
-  bool _loading = false;
+  final _name = TextEditingController();
+  bool _creating = false;
+  String? _error;
 
-  Future<void> _startFresh() async {
-    setState(() => _loading = true);
-    await widget.keyManager.generateKeyPair();
-    widget.onKeysGenerated();
+  @override
+  void dispose() {
+    _name.dispose();
+    super.dispose();
+  }
+
+  Future<void> _create() async {
+    if (_creating) return;
+    final name = _name.text.trim();
+    final problem = nameProblem(name);
+    setState(() {
+      _error = problem;
+      _creating = problem == null;
+    });
+    if (problem != null) return;
+    try {
+      await widget.keyManager.generateKeyPair();
+      await widget.keyManager.setUsername(name);
+    } catch (e) {
+      debugPrint('[KEYS] could not create the account: $e');
+      if (!mounted) return;
+      setState(() {
+        _creating = false;
+        _error = 'This phone couldn\'t save your account. Please try again.';
+      });
+      return;
+    }
+    if (mounted) widget.onCreated();
   }
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 28),
-      child: Column(
+    const soft = Color(0xE6FFFFFF);
+    return WelcomeGround(
+      child: FillOrScroll(
+        padding: const EdgeInsets.fromLTRB(22, 24, 22, 20),
         children: [
-          const Spacer(flex: 2),
-
-          // Icon
-          Container(
-            width: 88,
-            height: 88,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              border: Border.all(color: AppColors.primary.withAlpha(60), width: 1.5),
-              color: AppColors.primary.withAlpha(12),
-            ),
-            child: const Icon(Icons.hub, size: 40, color: AppColors.primary),
-          ),
-          const SizedBox(height: 28),
-
+          const Spacer(),
+          const Center(child: ReachLogo()),
+          const SizedBox(height: 22),
+          const Text('Message anyone.\nEven offline.',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                  fontSize: 28,
+                  height: 1.15,
+                  letterSpacing: -0.6,
+                  fontWeight: FontWeight.w800,
+                  color: Colors.white)),
+          const SizedBox(height: 12),
           const Text(
-            'Reach',
-            style: TextStyle(
-              fontSize: 32,
-              fontWeight: FontWeight.w700,
-              letterSpacing: 1,
+            'Reach works over the internet, and phone-to-phone over Bluetooth '
+            'when there is none.',
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 15, height: 1.5, color: soft),
+          ),
+          const SizedBox(height: 26),
+          _nameField(),
+          const SizedBox(height: 18),
+          const StepDots(at: 0),
+          const SizedBox(height: 14),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: Colors.white,
+              foregroundColor: AppColors.primaryDeep,
+              disabledBackgroundColor: const Color(0xCCFFFFFF),
             ),
+            onPressed: _creating ? null : _create,
+            child: _creating
+                ? const SizedBox.square(
+                    dimension: 20,
+                    child: CircularProgressIndicator(
+                        strokeWidth: 2, color: AppColors.primary))
+                : const Text('Create my account'),
           ),
           const SizedBox(height: 10),
-          Text(
-            'No phone number. No email.\nJust you.',
+          OutlinedButton(
+            style: OutlinedButton.styleFrom(
+              foregroundColor: Colors.white,
+              side: const BorderSide(color: Color(0x80FFFFFF), width: 1.5),
+            ),
+            onPressed: _creating ? null : widget.onRestore,
+            child: const Text('I have a backup'),
+          ),
+          const SizedBox(height: 16),
+          const Text(
+            '🔒 Your keys are created on this phone.\n'
+            'Only you can read your messages.',
             textAlign: TextAlign.center,
-            style: TextStyle(
-              fontSize: 14,
-              color: AppColors.textSecondary,
-              height: 1.5,
-            ),
+            style: TextStyle(fontSize: 12.5, height: 1.45, color: soft),
           ),
+          const Spacer(),
+        ],
+      ),
+    );
+  }
 
-          const Spacer(flex: 2),
-
-          // Start Fresh
-          SizedBox(
-            width: double.infinity,
-            child: FilledButton(
-              onPressed: _loading ? null : _startFresh,
-              style: FilledButton.styleFrom(
-                backgroundColor: AppColors.primary,
-                foregroundColor: Colors.white,
-                shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(14)),
-                padding: const EdgeInsets.symmetric(vertical: 16),
+  Widget _nameField() {
+    return Container(
+      padding: const EdgeInsets.fromLTRB(15, 11, 15, 11),
+      decoration: BoxDecoration(
+          color: Colors.white, borderRadius: BorderRadius.circular(14)),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const ExcludeSemantics(
+            child: Text('YOUR NAME',
+                style: TextStyle(
+                    fontSize: 11,
+                    letterSpacing: 0.5,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.textMuted)),
+          ),
+          Semantics(
+            label: 'Your name',
+            child: TextField(
+              controller: _name,
+              enabled: !_creating,
+              maxLength: maxNameLength,
+              textCapitalization: TextCapitalization.words,
+              textInputAction: TextInputAction.done,
+              cursorColor: AppColors.primary,
+              style: const TextStyle(
+                  fontSize: 17,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.textPrimary),
+              decoration: const InputDecoration(
+                hintText: 'What people call you',
+                hintStyle: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w500,
+                    color: AppColors.textMuted),
+                counterText: '',
+                isDense: true,
+                filled: false,
+                border: InputBorder.none,
+                enabledBorder: InputBorder.none,
+                focusedBorder: InputBorder.none,
+                disabledBorder: InputBorder.none,
+                contentPadding: EdgeInsets.symmetric(vertical: 5),
               ),
-              child: _loading
-                  ? const SizedBox(
-                      width: 20,
-                      height: 20,
-                      child: CircularProgressIndicator(
-                          strokeWidth: 2, color: Colors.white),
-                    )
-                  : const Text('Create New Identity',
-                      style:
-                          TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
+              onChanged: (_) {
+                if (_error != null) setState(() => _error = null);
+              },
+              onSubmitted: (_) => _create(),
             ),
           ),
-          const SizedBox(height: 4),
-          Text(
-            'Fresh start · get a new short ID',
-            style: TextStyle(
-                fontSize: 11, color: AppColors.textMuted.withAlpha(120)),
-          ),
-
-          const SizedBox(height: 20),
-
-          // Restore
-          SizedBox(
-            width: double.infinity,
-            child: OutlinedButton(
-              onPressed: _loading ? null : widget.onRestoreTapped,
-              style: OutlinedButton.styleFrom(
-                side: BorderSide(color: AppColors.divider.withAlpha(150)),
-                shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(14)),
-                padding: const EdgeInsets.symmetric(vertical: 16),
-              ),
-              child: const Text('Restore Backup',
-                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.w500)),
+          if (_error != null)
+            Semantics(
+              liveRegion: true,
+              child: Text(_error!,
+                  style: const TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.error)),
             ),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            'Used Reach before? Restore with short ID + password',
-            textAlign: TextAlign.center,
-            style: TextStyle(
-                fontSize: 11, color: AppColors.textMuted.withAlpha(120)),
-          ),
-
-          const Spacer(flex: 1),
         ],
       ),
     );
   }
 }
 
+/// Which of the two steps this is: the account, then its backup.
+class StepDots extends StatelessWidget {
+  const StepDots({super.key, required this.at, this.color = Colors.white});
+  final int at;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+        label: 'Step ${at + 1} of 2',
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            for (var i = 0; i < 2; i++)
+              Container(
+                width: 22,
+                height: 5,
+                margin: const EdgeInsets.symmetric(horizontal: 3),
+                decoration: BoxDecoration(
+                  color: i == at ? color : color.withAlpha(90),
+                  borderRadius: BorderRadius.circular(99),
+                ),
+              ),
+          ],
+        ),
+      );
+}
+
 // ── Backup view ──────────────────────────────────────────────────────────────
 
 class _BackupView extends StatelessWidget {
   const _BackupView(
-      {super.key, required this.keyManager, required this.onComplete});
+      {required this.keyManager, required this.onComplete});
   final KeyManager keyManager;
   final Future<void> Function(KeyManager) onComplete;
 
   @override
   Widget build(BuildContext context) {
-    return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(28, 40, 28, 28),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          const Text('Back up your account',
-              style: TextStyle(fontSize: 26, fontWeight: FontWeight.w700)),
-          const SizedBox(height: 10),
-          Text(
-            'There is no phone number or email behind your account. It exists '
-            'only on this phone. Without a backup, a lost phone means a lost '
-            'account.',
-            style: TextStyle(
-                fontSize: 14, color: AppColors.textSecondary, height: 1.5),
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Back up your account'),
+        automaticallyImplyLeading: false,
+      ),
+      body: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(20, 20, 20, 28),
+        child: SafeArea(
+          top: false,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const StepDots(at: 1, color: AppColors.primary),
+              const SizedBox(height: 18),
+              const NoticeBanner(
+                margin: EdgeInsets.only(bottom: 18),
+                icon: Icons.key_outlined,
+                tone: Tone.amber,
+                title: 'A lost phone means a lost account',
+                text: 'There is no phone number or email behind your account. '
+                    'It exists only on this phone, until you back it up.',
+              ),
+              BackupForm(
+                account: (
+                  privateKey: keyManager.privateKey!,
+                  publicKey: keyManager.publicKey!,
+                  name: keyManager.username ?? '',
+                ),
+                cancelLabel: 'Skip for now',
+                onCancel: () async {
+                  await BackupService().snoozeReminder(const Duration(days: 1));
+                  await onComplete(keyManager);
+                },
+                onDone: () => onComplete(keyManager),
+              ),
+            ],
           ),
-          const SizedBox(height: 20),
-          BackupForm(
-            account: (
-              privateKey: keyManager.privateKey!,
-              publicKey: keyManager.publicKey!,
-              name: keyManager.username ?? '',
-            ),
-            cancelLabel: 'Skip for now',
-            onCancel: () async {
-              await BackupService().snoozeReminder(const Duration(days: 1));
-              await onComplete(keyManager);
-            },
-            onDone: () => onComplete(keyManager),
-          ),
-        ],
+        ),
       ),
     );
   }
@@ -457,7 +368,6 @@ class _RestoreView extends StatefulWidget {
   final VoidCallback onBack;
 
   const _RestoreView({
-    super.key,
     required this.keyManager,
     required this.onComplete,
     required this.onBack,
@@ -486,7 +396,7 @@ class _RestoreViewState extends State<_RestoreView> {
     final password = _passwordController.text;
 
     if (shortId.length != 8 || !shortId.isDigit()) {
-      setState(() => _error = 'Enter a valid 8-digit short ID.');
+      setState(() => _error = 'Your ID has 8 digits.');
       return;
     }
     if (password.isEmpty) {
@@ -524,7 +434,7 @@ class _RestoreViewState extends State<_RestoreView> {
     if (derivedShortId != shortId) {
       setState(() {
         _loading = false;
-        _error = 'Short ID does not match the restored key. Wrong password?';
+        _error = 'This backup belongs to another ID.';
       });
       return;
     }
@@ -535,251 +445,92 @@ class _RestoreViewState extends State<_RestoreView> {
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 28),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const SizedBox(height: 12),
-
-          GestureDetector(
-            onTap: _loading ? null : widget.onBack,
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && !_loading) widget.onBack();
+      },
+      child: Scaffold(
+        appBar: AppBar(
+          leading: BackButton(onPressed: _loading ? null : widget.onBack),
+          title: const Text('Restore backup'),
+        ),
+        body: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(20, 24, 20, 28),
+          child: SafeArea(
+            top: false,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Icon(Icons.arrow_back_ios,
-                    size: 14, color: AppColors.textMuted.withAlpha(180)),
-                const SizedBox(width: 4),
-                Text('Back',
-                    style: TextStyle(
-                        fontSize: 13,
-                        color: AppColors.textMuted.withAlpha(180))),
+                Text(
+                  'Enter your ID and the password you chose for your backup.',
+                  style: TextStyle(
+                      fontSize: 15,
+                      height: 1.5,
+                      color: isDark
+                          ? AppColors.darkTextSecondary
+                          : AppColors.textSecondary),
+                ),
+                const SizedBox(height: 22),
+                TextField(
+                  controller: _shortIdController,
+                  enabled: !_loading,
+                  keyboardType: TextInputType.number,
+                  maxLength: 9, // also when typed with the #
+                  decoration: const InputDecoration(
+                    labelText: 'Your ID, 8 digits',
+                    prefixText: '#',
+                    counterText: '',
+                  ),
+                ),
+                const SizedBox(height: 14),
+                TextField(
+                  controller: _passwordController,
+                  enabled: !_loading,
+                  obscureText: _obscure,
+                  autocorrect: false,
+                  enableSuggestions: false,
+                  onSubmitted: (_) => _restore(),
+                  decoration: InputDecoration(
+                    labelText: 'Backup password',
+                    suffixIcon: IconButton(
+                      tooltip: _obscure ? 'Show password' : 'Hide password',
+                      icon: Icon(
+                          _obscure ? Icons.visibility_off : Icons.visibility,
+                          size: 20),
+                      onPressed: () => setState(() => _obscure = !_obscure),
+                    ),
+                  ),
+                ),
+                if (_error != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 12),
+                    child: Text(_error!,
+                        style: TextStyle(
+                            fontSize: 14,
+                            color: isDark
+                                ? const Color(0xFFFCA5A5)
+                                : AppColors.error)),
+                  ),
+                const SizedBox(height: 24),
+                FilledButton(
+                  onPressed: _loading ? null : _restore,
+                  child: _loading
+                      ? const SizedBox.square(
+                          dimension: 20,
+                          child: CircularProgressIndicator(strokeWidth: 2))
+                      : const Text('Restore'),
+                ),
+                const SizedBox(height: 6),
+                TextButton(
+                  onPressed: _loading ? null : widget.onBack,
+                  child: const Text('No backup? Create a new account'),
+                ),
               ],
             ),
           ),
-
-          const Spacer(flex: 1),
-
-          const Text(
-            'Restore Backup',
-            style: TextStyle(
-              fontSize: 26,
-              fontWeight: FontWeight.w700,
-            ),
-          ),
-          const SizedBox(height: 8),
-          Text(
-            'Enter your short ID and backup password to restore your identity.',
-            style: TextStyle(
-                fontSize: 13,
-                color: AppColors.textSecondary,
-                height: 1.5),
-          ),
-
-          const SizedBox(height: 32),
-
-          TextField(
-            controller: _shortIdController,
-            keyboardType: TextInputType.number,
-            maxLength: 8,
-            decoration: const InputDecoration(
-              labelText: 'Short ID',
-              hintText: '72913456',
-              prefixText: '#',
-              counterText: '',
-            ),
-          ),
-          const SizedBox(height: 16),
-
-          TextField(
-            controller: _passwordController,
-            obscureText: _obscure,
-            decoration: InputDecoration(
-              labelText: 'Backup password',
-              suffixIcon: IconButton(
-                icon: Icon(
-                    _obscure ? Icons.visibility_off : Icons.visibility,
-                    size: 18),
-                onPressed: () => setState(() => _obscure = !_obscure),
-              ),
-            ),
-          ),
-
-          if (_error != null) ...[
-            const SizedBox(height: 10),
-            Text(_error!,
-                style: const TextStyle(fontSize: 12, color: AppColors.error)),
-          ],
-
-          const SizedBox(height: 28),
-
-          SizedBox(
-            width: double.infinity,
-            child: FilledButton(
-              onPressed: _loading ? null : _restore,
-              style: FilledButton.styleFrom(
-                backgroundColor: AppColors.primary,
-                foregroundColor: Colors.white,
-                shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(14)),
-                padding: const EdgeInsets.symmetric(vertical: 16),
-              ),
-              child: _loading
-                  ? const SizedBox(
-                      width: 20,
-                      height: 20,
-                      child: CircularProgressIndicator(
-                          strokeWidth: 2, color: Colors.white))
-                  : const Text('Restore',
-                      style: TextStyle(
-                          fontSize: 15, fontWeight: FontWeight.w600)),
-            ),
-          ),
-
-          const Spacer(flex: 2),
-
-          Center(
-            child: GestureDetector(
-              onTap: _loading ? null : widget.onBack,
-              child: Text(
-                "Don't have a backup? Start Fresh instead",
-                style: TextStyle(
-                    fontSize: 12,
-                    color: AppColors.textMuted.withAlpha(150),
-                    decoration: TextDecoration.underline),
-              ),
-            ),
-          ),
-          const SizedBox(height: 20),
-        ],
-      ),
-    );
-  }
-}
-
-// ── Name prompt view ──────────────────────────────────────────────────────────
-
-class _NamePromptView extends StatefulWidget {
-  final KeyManager keyManager;
-  final Future<void> Function(KeyManager) onComplete;
-
-  const _NamePromptView({
-    super.key,
-    required this.keyManager,
-    required this.onComplete,
-  });
-
-  @override
-  State<_NamePromptView> createState() => _NamePromptViewState();
-}
-
-class _NamePromptViewState extends State<_NamePromptView> {
-  final _nameController = TextEditingController();
-  bool _loading = false;
-  String? _error;
-
-  @override
-  void dispose() {
-    _nameController.dispose();
-    super.dispose();
-  }
-
-  Future<void> _continue() async {
-    final name = _nameController.text.trim();
-    final problem = nameProblem(name);
-    if (problem != null) {
-      setState(() => _error = problem);
-      return;
-    }
-
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
-
-    await widget.keyManager.setUsername(name);
-    await widget.onComplete(widget.keyManager);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 28),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Spacer(flex: 2),
-
-          const Text(
-            'What should people\ncall you?',
-            style: TextStyle(
-              fontSize: 28,
-              fontWeight: FontWeight.w700,
-              height: 1.2,
-              letterSpacing: -0.5,
-            ),
-          ),
-          const SizedBox(height: 10),
-          Text(
-            'This is how you appear to others. You can change it later in your profile.',
-            style: TextStyle(
-              fontSize: 14,
-              color: AppColors.textSecondary,
-              height: 1.5,
-            ),
-          ),
-
-          const SizedBox(height: 36),
-
-          TextField(
-            controller: _nameController,
-            autofocus: true,
-            textCapitalization: TextCapitalization.words,
-            maxLength: maxNameLength,
-            onChanged: (_) {
-              if (_error != null) setState(() => _error = null);
-            },
-            onSubmitted: (_) => _loading ? null : _continue(),
-            decoration: const InputDecoration(
-              labelText: 'Your name',
-              hintText: 'e.g. Alex',
-              counterText: '',
-            ),
-          ),
-
-          if (_error != null) ...[
-            const SizedBox(height: 10),
-            Text(_error!,
-                style: const TextStyle(fontSize: 12, color: AppColors.error)),
-          ],
-
-          const Spacer(flex: 2),
-
-          SizedBox(
-            width: double.infinity,
-            child: FilledButton(
-              onPressed: _loading ? null : _continue,
-              style: FilledButton.styleFrom(
-                backgroundColor: AppColors.primary,
-                foregroundColor: Colors.white,
-                shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(14)),
-                padding: const EdgeInsets.symmetric(vertical: 16),
-              ),
-              child: _loading
-                  ? const SizedBox(
-                      width: 20,
-                      height: 20,
-                      child: CircularProgressIndicator(
-                          strokeWidth: 2, color: Colors.white),
-                    )
-                  : const Text('Continue',
-                      style: TextStyle(
-                          fontSize: 15, fontWeight: FontWeight.w600)),
-            ),
-          ),
-          const SizedBox(height: 28),
-        ],
+        ),
       ),
     );
   }

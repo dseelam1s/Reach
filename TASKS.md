@@ -82,6 +82,8 @@ if a decision is needed.
   listen in; the call screen now says "End-to-end encrypted"
 - [x] Every build uses the same package versions (`mobile/pubspec.lock` is in
   git now)
+- [x] New look: all 11 screens follow `design/wireframes.html`, in light and
+  dark (differences and why: REPORT.md)
 
 ## Next, in order
 
@@ -103,13 +105,6 @@ if a decision is needed.
   run one `FlutterEngine` in AppDelegate, register the plugins on it, and let a
   SceneDelegate show it; a call push that wakes the app in the background must
   still reach the call plugin. Until then the test build stays on Xcode 26
-- [ ] **New look: match `design/wireframes.html`** (open it in a browser; 11
-  screens). Layout, colours and states only: all logic stays. Where a
-  wireframe shows something the app can't honestly do, keep the honest
-  version: "In range / Seen earlier" instead of metres on Radar, no group
-  call button, no campfire countdown (it burns when everyone leaves), number
-  ID instead of @username, "online" and "Good quality" only if really known.
-  Each step: tests, analyze, push, then compare with phone screenshots.
   - [x] Colours, blue top bars, and the Chats / Radar / Campfire / Profile tabs
   - [x] Chats list
   - [x] One-to-one chat, online and offline (banner, waiting bubbles)
@@ -119,7 +114,7 @@ if a decision is needed.
   - [x] Campfire room
   - [x] Calls: incoming, voice and video
   - [x] Profile and settings, blocked people
-  - [ ] Onboarding
+  - [x] Onboarding
 - [ ] **Waiting for Durgareddy's decision** — Clink: the wireframe shows a
   six-digit code to compare on both phones before connecting. Today the tap
   itself connects, with 5 seconds to undo. Add the code (safer, one more

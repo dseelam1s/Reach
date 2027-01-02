@@ -174,3 +174,13 @@ real phone unless it says so.
   has no usernames); no "Blocked 12 Dec" (the date isn't stored); and not
   "can't see you on Radar", because a blocked person's phone still picks up
   mine by Bluetooth. It says "you don't see them on Radar", which is true.
+
+## New look 8: onboarding
+
+- One blue screen instead of five steps: "Message anyone. Even offline.", a name,
+  "Create my account" or "I have a backup". Then the backup step as before.
+- Fixed on the way: with a phone in dark mode, the old pages showed light text
+  on a light page; the phone's back button on "Restore" closed the app; and if
+  the phone couldn't save the account, the button kept spinning forever.
+- No username field: Reach has none, people find each other by number.
+- The app shows the same blue screen while it starts.

@@ -298,7 +298,7 @@ class AppInitializer extends StatefulWidget {
 }
 
 class _AppInitializerState extends State<AppInitializer>
-    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
+    with WidgetsBindingObserver {
   bool _isLoading = true;
   bool _needsOnboarding = false;
   String _statusText = 'Initializing...';
@@ -314,23 +314,17 @@ class _AppInitializerState extends State<AppInitializer>
   NativeCalls? _nativeCalls;
   KeyManager? _pendingKeyManager;
   bool _keyUnreadable = false;
-  late AnimationController _pulseController;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _pulseController = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 2000),
-    )..repeat(reverse: true);
     _initialize();
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    _pulseController.dispose();
     _disposeServices();
     ServerService().dispose();
     ForegroundServiceHelper.stop();
@@ -740,62 +734,31 @@ class _AppInitializerState extends State<AppInitializer>
     }
 
     if (_isLoading) {
-      return Scaffold(
-        backgroundColor: AppColors.bg,
-        body: Center(
+      return WelcomeGround(
+        child: Center(
           child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
+            mainAxisSize: MainAxisSize.min,
             children: [
-              // Animated mesh icon
-              AnimatedBuilder(
-                animation: _pulseController,
-                builder: (_, __) {
-                  final v = _pulseController.value;
-                  return Container(
-                    width: 88,
-                    height: 88,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      border: Border.all(
-                        color: AppColors.primary.withAlpha((40 + v * 30).toInt()),
-                        width: 1.5,
-                      ),
-                    ),
-                    child: Center(
-                      child: Container(
-                        width: 60,
-                        height: 60,
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          color: AppColors.primary.withAlpha((8 + v * 12).toInt()),
-                        ),
-                        child: Icon(
-                          Icons.hub,
-                          size: 30,
-                          color: AppColors.primary.withAlpha((160 + v * 95).toInt()),
-                        ),
-                      ),
-                    ),
-                  );
-                },
-              ),
-              const SizedBox(height: 40),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 80),
-                child: ClipRRect(
+              const ReachLogo(),
+              const SizedBox(height: 36),
+              SizedBox(
+                width: 160,
+                child: LinearProgressIndicator(
+                  value: _progress,
+                  backgroundColor: const Color(0x59FFFFFF),
+                  color: Colors.white,
+                  minHeight: 3,
                   borderRadius: BorderRadius.circular(2),
-                  child: LinearProgressIndicator(
-                    value: _progress,
-                    backgroundColor: AppColors.divider,
-                    valueColor: const AlwaysStoppedAnimation<Color>(AppColors.primary),
-                    minHeight: 2,
-                  ),
                 ),
               ),
               const SizedBox(height: 14),
-              Text(
-                _statusText,
-                style: const TextStyle(fontSize: 11, color: AppColors.textMuted),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 32),
+                child: Text(
+                  _statusText,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(fontSize: 13, color: Colors.white),
+                ),
               ),
             ],
           ),
