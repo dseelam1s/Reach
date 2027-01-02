@@ -28,6 +28,32 @@ jobs:
           channel: stable
           cache: true
 
+      - name: Cache Flutter pub packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.pub-cache
+          key: ${{ runner.os }}-pub-${{ hashFiles('mobile/pubspec.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-pub-
+
+      - name: Cache CocoaPods
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/Library/Caches/CocoaPods
+            mobile/ios/Pods
+          key: ${{ runner.os }}-pods-${{ hashFiles('mobile/ios/Podfile.lock', 'mobile/pubspec.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-pods-
+
+      - name: Cache Flutter build
+        uses: actions/cache@v4
+        with:
+          path: mobile/build
+          key: ${{ runner.os }}-flutter-build-${{ hashFiles('mobile/pubspec.lock', 'mobile/ios/Podfile.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-flutter-build-
+
       - name: Generate dummy Firebase config (CI only, never committed)
         working-directory: mobile
         run: |
