@@ -364,7 +364,7 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
             children: [
               CircleAvatar(
                 radius: 18,
-                backgroundColor: AppColors.primary,
+                backgroundColor: Colors.white24,
                 child: const Icon(Icons.groups, color: Colors.white, size: 20),
               ),
               const SizedBox(width: 10),
@@ -382,7 +382,7 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
                           const Padding(
                             padding: EdgeInsets.only(right: 5),
                             child: Icon(Icons.visibility_off,
-                                size: 12, color: AppColors.coral),
+                                size: 12, color: Colors.white),
                           ),
                         Text(
                           count > 0
@@ -390,9 +390,7 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
                               : (blind ? 'Blind group' : 'Group'),
                           style: TextStyle(
                               fontSize: 12,
-                              color: isDark
-                                  ? AppColors.darkTextMuted
-                                  : AppColors.textMuted),
+                              color: Colors.white.withAlpha(220)),
                         ),
                       ],
                     ),

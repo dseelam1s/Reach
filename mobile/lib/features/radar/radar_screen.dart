@@ -11,7 +11,7 @@ import 'package:bitchat_messenger/features/chat/services/message_service.dart';
 import 'package:bitchat_messenger/features/calls/services/call_service.dart';
 import 'package:bitchat_messenger/features/chat/screens/chat_screen.dart';
 import 'package:bitchat_messenger/core/widgets/peer_avatar.dart';
-import 'package:bitchat_messenger/features/campfire/screens/campfire_screen.dart';
+import 'package:bitchat_messenger/features/campfire/screens/campfire_tab.dart';
 import 'package:bitchat_messenger/features/campfire/services/campfire_service.dart';
 import 'package:bitchat_messenger/features/contacts/screens/clink_screen.dart';
 import 'package:share_plus/share_plus.dart';
@@ -106,144 +106,19 @@ class _RadarScreenState extends State<RadarScreen>
   void _openFireRoom() {
     final fs = widget.campfireService;
     if (fs == null) return;
-    Navigator.push(
-      context,
-      MaterialPageRoute(
-        builder: (_) => CampfireScreen(
-          campfireService: fs,
-          messageService: widget.messageService,
-        ),
-      ),
-    );
+    openCampfire(context, fs, widget.messageService);
   }
 
   Future<void> _onFirePressed() async {
     final fs = widget.campfireService;
     if (fs == null) return;
-    if (fs.inFire || fs.pendingBurn != null) {
-      _openFireRoom();
-      return;
-    }
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final confirmed = await showModalBottomSheet<bool>(
-      context: context,
-      backgroundColor: isDark ? AppColors.darkCard : Colors.white,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (ctx) => Padding(
-        padding: EdgeInsets.fromLTRB(
-            24, 24, 24, 24 + MediaQuery.of(ctx).viewPadding.bottom),
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          const Text('🔥', style: TextStyle(fontSize: 40)),
-          const SizedBox(height: 10),
-          const Text('Light a campfire?',
-              style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
-          const SizedBox(height: 8),
-          Text(
-            'A room that exists while people are together — anyone in range '
-            'sees the flame and can walk in. It burns when everyone leaves; '
-            'nothing is saved.',
-            textAlign: TextAlign.center,
-            style: TextStyle(
-                fontSize: 12.5,
-                height: 1.5,
-                color: isDark ? AppColors.darkTextMuted : AppColors.textMuted),
-          ),
-          const SizedBox(height: 18),
-          SizedBox(
-            width: double.infinity,
-            child: FilledButton(
-              style: FilledButton.styleFrom(backgroundColor: AppColors.coral),
-              onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Light it 🔥',
-                  style: TextStyle(fontWeight: FontWeight.w800)),
-            ),
-          ),
-        ]),
-      ),
-    );
-    if (confirmed != true || !mounted) return;
-    final err = await fs.light();
-    if (!mounted) return;
-    if (err != null) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(err)));
-      return;
-    }
-    _openFireRoom();
+    await lightOrOpenCampfire(context, fs, widget.messageService);
   }
 
   void _showFlameSheet(NearbyFire flame) {
     final fs = widget.campfireService;
     if (fs == null) return;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    showModalBottomSheet(
-      context: context,
-      backgroundColor: isDark ? AppColors.darkCard : Colors.white,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (ctx) => Padding(
-        padding: EdgeInsets.fromLTRB(
-            24, 24, 24, 24 + MediaQuery.of(ctx).viewPadding.bottom),
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          const Text('🔥', style: TextStyle(fontSize: 40)),
-          const SizedBox(height: 10),
-          const Text('Campfire',
-              style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
-          const SizedBox(height: 4),
-          Text('lit by ${flame.litBy} · ${flame.count} around it',
-              style: TextStyle(
-                  fontSize: 12,
-                  color: isDark ? AppColors.darkTextMuted : AppColors.textMuted)),
-          const SizedBox(height: 12),
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.symmetric(vertical: 8),
-            decoration: BoxDecoration(
-              color: AppColors.coral.withAlpha(22),
-              borderRadius: BorderRadius.circular(10),
-            ),
-            child: const Text('You\'re close enough to join',
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                    color: AppColors.coral)),
-          ),
-          const SizedBox(height: 14),
-          Row(children: [
-            Expanded(
-              child: OutlinedButton(
-                onPressed: () => Navigator.pop(ctx),
-                child: const Text('Not now'),
-              ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: FilledButton(
-                style: FilledButton.styleFrom(backgroundColor: AppColors.coral),
-                onPressed: () async {
-                  Navigator.pop(ctx);
-                  final ok = await fs.join(flame.fireId);
-                  if (!mounted) return;
-                  if (ok) {
-                    _openFireRoom();
-                  } else {
-                    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-                        content: Text(
-                            'Couldn\'t reach the fire — walk a little closer and try again')));
-                  }
-                },
-                child: const Text('Walk in',
-                    style: TextStyle(fontWeight: FontWeight.w800)),
-              ),
-            ),
-          ]),
-        ]),
-      ),
-    );
+    showFlameSheet(context, fs, widget.messageService, flame);
   }
 
   Future<void> _loadHistory() async {
@@ -483,7 +358,7 @@ class _RadarScreenState extends State<RadarScreen>
                 size: 24,
                 color: (widget.campfireService!.inFire ||
                         widget.campfireService!.pendingBurn != null)
-                    ? AppColors.coral
+                    ? AppColors.amberSoft
                     : null,
               ),
               tooltip: widget.campfireService!.inFire

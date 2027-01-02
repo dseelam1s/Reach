@@ -658,16 +658,12 @@ class _ChatScreenState extends State<ChatScreen>
             : widget.messageService.hasInternet
                 ? null
                 : 'Waiting for network…';
-    final statusColor = _contactIsTyping || isNearby
-        ? AppColors.coral
-        : AppColors.darkTextMuted;
 
     return Scaffold(
       appBar: AppBar(
-        backgroundColor: theme.scaffoldBackgroundColor,
         leadingWidth: 44,
         leading: IconButton(
-          icon: Icon(Icons.arrow_back_ios_new, size: 18, color: cs.onSurface),
+          icon: const Icon(Icons.arrow_back_ios_new, size: 18),
           onPressed: () => Navigator.pop(context),
           padding: const EdgeInsets.only(left: 12),
         ),
@@ -699,7 +695,7 @@ class _ChatScreenState extends State<ChatScreen>
                     shape: BoxShape.circle,
                     border: isNearby
                         ? const Border.fromBorderSide(
-                            BorderSide(color: AppColors.coral, width: 2))
+                            BorderSide(color: Colors.white, width: 2))
                         : null,
                     // Ring alone carries "in range" — the old halo plus ring
                     // plus dot read as noise at 42px.
@@ -729,7 +725,7 @@ class _ChatScreenState extends State<ChatScreen>
                     style: TextStyle(
                       fontSize: 16,
                       fontWeight: FontWeight.w700,
-                      color: cs.onSurface,
+                      color: Colors.white,
                       letterSpacing: -0.3,
                     ),
                   ),
@@ -739,7 +735,7 @@ class _ChatScreenState extends State<ChatScreen>
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       fontSize: isNearby && !_contactIsTyping ? 10.5 : 12,
-                      color: statusColor,
+                      color: Colors.white.withAlpha(220),
                       fontWeight:
                           isNearby || _contactIsTyping ? FontWeight.w700 : FontWeight.w500,
                       letterSpacing: isNearby && !_contactIsTyping ? 0.5 : 0,
@@ -755,7 +751,7 @@ class _ChatScreenState extends State<ChatScreen>
               widget.messageService.hasInternet &&
               !isBlocked)
             IconButton(
-              icon: const Icon(Icons.call_outlined, size: 22, color: _kAccent),
+              icon: const Icon(Icons.call_outlined, size: 22),
               onPressed: () => _showCallPicker(context),
               tooltip: 'Call',
             ),
@@ -763,12 +759,12 @@ class _ChatScreenState extends State<ChatScreen>
               widget.messageService.hasInternet &&
               !isBlocked)
             IconButton(
-              icon: const Icon(Icons.videocam_outlined, size: 24, color: _kAccent),
+              icon: const Icon(Icons.videocam_outlined, size: 24),
               onPressed: () => _showCallPicker(context),
               tooltip: 'Video',
             ),
           PopupMenuButton<String>(
-            icon: Icon(Icons.more_vert, size: 22, color: cs.onSurface.withAlpha(150)),
+            icon: const Icon(Icons.more_vert, size: 22),
             onSelected: (value) async {
               if (value == 'delete') {
                 final confirm = await showDialog<bool>(
@@ -1747,7 +1743,7 @@ class _Bubble extends StatelessWidget {
                             shape: BoxShape.circle,
                             color: isDark
                                 ? AppColors.darkCardHover
-                                : AppColors.card,
+                                : AppColors.inputBg,
                           ),
                           child: Text(e, style: const TextStyle(fontSize: 24)),
                         ),

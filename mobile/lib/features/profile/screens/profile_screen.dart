@@ -202,15 +202,20 @@ class _ProfileScreenState extends State<ProfileScreen> {
         slivers: [
           // ── Instagram-style sticky header ──────────────────────────────
           SliverAppBar(
-            backgroundColor: cs.surface,
+            backgroundColor: Theme.of(context).scaffoldBackgroundColor,
             surfaceTintColor: Colors.transparent,
+            iconTheme: IconThemeData(color: cs.onSurface),
+            actionsIconTheme: IconThemeData(color: cs.onSurface),
             pinned: true,
             elevation: 0,
             scrolledUnderElevation: 0,
             centerTitle: false,
             title: Text(
               displayName.isNotEmpty ? displayName : 'Me',
-              style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 17),
+              style: TextStyle(
+                  fontWeight: FontWeight.w700,
+                  fontSize: 17,
+                  color: cs.onSurface),
             ),
             actions: [
               IconButton(

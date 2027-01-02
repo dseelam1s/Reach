@@ -86,5 +86,22 @@ if a decision is needed.
   it means showing an error and letting the person retry
 - [ ] iPhone: move AppDelegate to Apple's scene lifecycle before the build
   machine switches to Xcode 27, where apps without it may not launch
+- [ ] **New look: match `design/wireframes.html`** (open it in a browser; 11
+  screens). Layout, colours and states only: all logic stays. Where a
+  wireframe shows something the app can't honestly do, keep the honest
+  version: "In range / Seen earlier" instead of metres on Radar, no group
+  call button, no campfire countdown (it burns when everyone leaves), number
+  ID instead of @username, "online" and "Good quality" only if really known.
+  Each step: tests, analyze, push, then compare with phone screenshots.
+  - [x] Colours, blue top bars, and the Chats / Radar / Campfire / Profile tabs
+  - [ ] Chats list
+  - [ ] One-to-one chat, online and offline (banner, waiting bubbles)
+  - [ ] Group chat ("Delivered to 4 of 6" only if the server really counts it)
+  - [ ] Radar
+  - [ ] Clink (the matching code needs new logic: ask first)
+  - [ ] Campfire room
+  - [ ] Calls: incoming, voice and video
+  - [ ] Profile and settings, blocked people
+  - [ ] Onboarding
 - [ ] Real-phone test fixes: whatever the two-iPhone mesh test finds
   (Durgareddy will paste results)

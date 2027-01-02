@@ -8,8 +8,10 @@ import 'package:flutter_callkit_incoming/flutter_callkit_incoming.dart';
 import 'package:bitchat_messenger/features/calls/screens/incoming_call_screen.dart';
 import 'package:bitchat_messenger/features/calls/screens/in_call_screen.dart';
 import 'package:bitchat_messenger/features/chat/screens/chats_screen.dart';
+import 'package:bitchat_messenger/features/campfire/screens/campfire_tab.dart';
 import 'package:bitchat_messenger/features/campfire/services/campfire_service.dart';
 import 'package:bitchat_messenger/features/groups/services/group_service.dart';
+import 'package:bitchat_messenger/features/profile/screens/profile_screen.dart';
 import 'package:bitchat_messenger/features/radar/radar_screen.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -89,6 +91,13 @@ class _HomeScreenState extends State<HomeScreen> {
         callService: widget.callService,
         campfireService: widget.campfireService,
       ),
+      // Tab 2 — Campfire (light one, walk in, or go back to yours)
+      CampfireTab(
+        messageService: widget.messageService,
+        campfireService: widget.campfireService,
+      ),
+      // Tab 3 — Profile
+      ProfileScreen(messageService: widget.messageService),
     ];
   }
 
@@ -200,6 +209,16 @@ class _HomeScreenState extends State<HomeScreen> {
               icon: Icon(Icons.radar_outlined, size: 22),
               selectedIcon: Icon(Icons.radar, size: 22),
               label: 'Radar',
+            ),
+            const NavigationDestination(
+              icon: Icon(Icons.local_fire_department_outlined, size: 22),
+              selectedIcon: Icon(Icons.local_fire_department, size: 22),
+              label: 'Campfire',
+            ),
+            const NavigationDestination(
+              icon: Icon(Icons.person_outline, size: 22),
+              selectedIcon: Icon(Icons.person, size: 22),
+              label: 'Profile',
             ),
           ],
         ),

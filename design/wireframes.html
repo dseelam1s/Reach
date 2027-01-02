@@ -1,0 +1,586 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="data:,">
+<title>Reach Wireframes</title>
+<style>
+  button{min-height:36px}
+  body{padding-bottom:max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px))}
+</style>
+<style>
+:root{
+  --bg:#e9eef6; --panel:#ffffff; --ink:#0a1f3d; --muted:#5b6b82; --line:#d7e0ee;
+  --blue:#0b63e5; --blue2:#0a4fc0; --sky:#dbeafe; --navy:#071d3a;
+  --green:#128c4a; --amber:#b45309; --amberbg:#fef3c7; --red:#dc2626;
+  --shadow:0 18px 45px rgba(10,37,80,.16);
+}
+@media (prefers-color-scheme:dark){
+  :root{--bg:#081120;--panel:#0e1c33;--ink:#eaf2ff;--muted:#9db1cc;--line:#203657;--sky:#12305e;--shadow:0 18px 45px rgba(0,0,0,.45)}
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:ui-rounded,"SF Pro Rounded",system-ui,-apple-system,"Segoe UI",sans-serif}
+a{color:var(--blue)}
+.wrap{max-width:1280px;margin:0 auto;padding:22px 18px 64px}
+/* header */
+.hero{display:flex;flex-wrap:wrap;gap:18px;align-items:flex-end;justify-content:space-between;padding:8px 2px 18px}
+.hero h1{font-size:clamp(30px,5vw,52px);line-height:1.02;margin:0;letter-spacing:-.02em}
+.hero h1 span{color:var(--blue)}
+.hero p{margin:10px 0 0;color:var(--muted);font-size:16px;max-width:560px;line-height:1.45}
+.legend{display:flex;flex-wrap:wrap;gap:8px}
+.legend span{background:var(--panel);border:1px solid var(--line);border-radius:999px;padding:8px 12px;font-size:13px;font-weight:650;display:inline-flex;gap:7px;align-items:center}
+.dot{width:9px;height:9px;border-radius:50%;flex:none}
+.flow{display:flex;flex-wrap:wrap;gap:6px;align-items:center;background:var(--navy);color:#dbeafe;border-radius:16px;padding:12px 14px;font-size:13.5px;font-weight:650}
+.flow b{color:#fff}.flow i{opacity:.55;font-style:normal}
+/* filters */
+.filters{position:sticky;top:0;z-index:20;display:flex;gap:8px;flex-wrap:wrap;padding:14px 0;background:color-mix(in srgb,var(--bg) 88%,transparent);backdrop-filter:blur(10px)}
+.filters button{border:1.5px solid var(--line);background:var(--panel);color:var(--ink);border-radius:999px;padding:9px 16px;font:inherit;font-weight:750;font-size:14px;cursor:pointer;min-height:40px}
+.filters button[aria-pressed="true"]{background:var(--blue);border-color:var(--blue);color:#fff}
+.count{margin-left:auto;align-self:center;color:var(--muted);font-size:13px;font-weight:650}
+/* grid + cards */
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(330px,100%),1fr));gap:26px 22px;align-items:start}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:24px;padding:18px 16px 16px;box-shadow:var(--shadow)}
+.card[hidden]{display:none}
+.card-head{display:flex;align-items:center;gap:10px;margin-bottom:14px}
+.num{width:30px;height:30px;border-radius:10px;background:var(--blue);color:#fff;display:grid;place-items:center;font-weight:800;font-size:14px;flex:none}
+.card-head h2{font-size:17px;margin:0;flex:1;letter-spacing:-.01em}
+.tag{font-size:11px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--blue);background:var(--sky);padding:5px 8px;border-radius:999px}
+.expand{border:1px solid var(--line);background:transparent;color:var(--muted);border-radius:10px;width:38px;height:38px;cursor:pointer;font-size:16px}
+.notes{list-style:none;margin:16px 2px 2px;padding:0;display:grid;gap:8px}
+.notes li{display:flex;gap:9px;font-size:13.5px;line-height:1.4;color:var(--muted)}
+.notes b{color:var(--ink)}
+.mk{width:19px;height:19px;border-radius:50%;background:var(--blue);color:#fff;font-size:11px;font-weight:800;display:grid;place-items:center;flex:none;margin-top:1px}
+/* phone */
+.phone-wrap{position:relative;width:min(302px,100%);margin:0 auto}
+.phone{background:#0b1220;border-radius:42px;padding:10px;box-shadow:0 14px 34px rgba(7,29,58,.35)}
+.screen{background:#f4f7fc;color:#0a1f3d;border-radius:34px;overflow:hidden;height:600px;display:flex;flex-direction:column;position:relative;font-size:13px}
+.mark{position:absolute;z-index:5;width:21px;height:21px;border-radius:50%;background:var(--blue);color:#fff;border:2px solid #fff;font-size:11px;font-weight:800;display:grid;place-items:center;box-shadow:0 3px 9px rgba(0,0,0,.3)}
+.status{display:flex;justify-content:space-between;align-items:center;padding:10px 20px 4px;font-size:12px;font-weight:750;background:inherit}
+.status .icons{display:flex;gap:5px;align-items:center}
+.notch{position:absolute;top:8px;left:50%;transform:translateX(-50%);width:86px;height:22px;background:#0b1220;border-radius:999px;z-index:4}
+.appbar{background:var(--blue);color:#fff;padding:14px 16px 12px}
+.appbar .row{display:flex;align-items:center;gap:10px}
+.appbar h3{margin:0;font-size:19px;letter-spacing:-.01em}
+.appbar small{opacity:.85;display:block;font-size:11.5px;margin-top:1px}
+.appbar .sp{flex:1}
+.ic{width:34px;height:34px;border-radius:50%;display:grid;place-items:center;flex:none}
+.ic svg{width:19px;height:19px}
+.body{flex:1;overflow:hidden;padding:12px 14px;display:flex;flex-direction:column;gap:10px}
+.av{width:42px;height:42px;border-radius:50%;color:#fff;display:grid;place-items:center;font-weight:800;font-size:15px;flex:none;position:relative}
+.av.sm{width:34px;height:34px;font-size:13px}
+.av.lg{width:92px;height:92px;font-size:34px}
+.online-dot{position:absolute;right:0;bottom:1px;width:11px;height:11px;border-radius:50%;background:#22c55e;border:2px solid #f4f7fc}
+.btn{background:var(--blue);color:#fff;border:0;border-radius:14px;padding:14px;font:inherit;font-weight:800;font-size:15px;width:100%;cursor:pointer;min-height:48px}
+.btn.ghost{background:#fff;color:var(--blue);border:1.5px solid #c7dbfb}
+.btn.danger{background:#fff;color:var(--red);border:1.5px solid #fecaca}
+.pill{display:inline-flex;align-items:center;gap:5px;border-radius:999px;padding:4px 9px;font-size:11px;font-weight:750}
+.pill.blue{background:var(--sky);color:var(--blue2)}
+.pill.green{background:#dcfce7;color:var(--green)}
+.pill.amber{background:var(--amberbg);color:var(--amber)}
+.pill.grey{background:#e5eaf2;color:#52637a}
+.tabbar{display:flex;background:#fff;border-top:1px solid #e2eaf5;padding:8px 6px 14px}
+.tabbar div{flex:1;text-align:center;font-size:10.5px;font-weight:700;color:#7a8aa3;display:grid;justify-items:center;gap:3px}
+.tabbar div.on{color:var(--blue)}
+.tabbar svg{width:21px;height:21px}
+/* chats */
+.search{background:#e7eef8;border-radius:12px;padding:10px 12px;color:#71829c;display:flex;gap:8px;align-items:center}
+.chat-row{display:flex;gap:11px;align-items:center;padding:9px 2px;border-bottom:1px solid #e6edf7}
+.chat-row .main{flex:1;min-width:0}
+.chat-row b{display:block;font-size:14.5px}
+.chat-row p{margin:2px 0 0;color:#64748f;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:12.5px}
+.chat-row .meta{text-align:right;font-size:11px;color:#8494ad;display:grid;gap:5px;justify-items:end}
+.badge{background:var(--green);color:#fff;border-radius:999px;min-width:20px;height:20px;display:grid;place-items:center;font-size:11px;font-weight:800;padding:0 6px}
+.fab{position:absolute;right:16px;bottom:82px;width:52px;height:52px;border-radius:17px;background:var(--blue);color:#fff;display:grid;place-items:center;box-shadow:0 10px 22px rgba(11,99,229,.4);z-index:3}
+.fab svg{width:24px;height:24px}
+/* messages */
+.chat-bg{background:#e8eff8;background-image:radial-gradient(#cfdef2 1.1px,transparent 1.1px);background-size:18px 18px}
+.banner{margin:10px 12px 0;border-radius:13px;padding:10px 12px;font-size:12px;line-height:1.4;display:flex;gap:9px;align-items:flex-start}
+.banner.amber{background:var(--amberbg);color:#7c4a03}
+.banner.blue{background:var(--sky);color:#123f7d}
+.banner b{display:block;font-size:12.5px}
+.msgs{flex:1;padding:12px;display:flex;flex-direction:column;gap:8px;overflow:hidden}
+.day{align-self:center;background:#fff;color:#64748f;border-radius:999px;padding:4px 11px;font-size:11px;font-weight:700;box-shadow:0 1px 3px rgba(0,0,0,.08)}
+.bub{max-width:80%;padding:9px 11px 6px;border-radius:16px;line-height:1.38;font-size:13.5px;box-shadow:0 1px 2px rgba(10,37,80,.12)}
+.bub.them{background:#fff;border-bottom-left-radius:5px;align-self:flex-start}
+.bub.me{background:#c9e2ff;border-bottom-right-radius:5px;align-self:flex-end}
+.bub.waiting{background:#eef3fa;border:1.5px dashed #9db9dd;box-shadow:none}
+.bub .t{display:flex;gap:4px;justify-content:flex-end;align-items:center;font-size:10.5px;color:#64748f;margin-top:3px}
+.bub .who{font-weight:800;font-size:12px;margin-bottom:2px}
+.ticks{font-weight:900;letter-spacing:-3px;padding-right:3px}
+.ticks.read{color:var(--blue)}
+.ticks.grey{color:#8494ad}
+.clock{color:var(--amber);font-weight:800}
+.photo{height:104px;border-radius:12px;background:linear-gradient(160deg,#7dd3fc,#2563eb 55%,#14532d 130%);position:relative;overflow:hidden;margin-bottom:6px}
+.photo::after{content:"";position:absolute;left:-10%;right:-10%;bottom:-38px;height:80px;background:#166534;border-radius:50% 50% 0 0;opacity:.85}
+.photo::before{content:"";position:absolute;top:14px;right:18px;width:26px;height:26px;border-radius:50%;background:#fde68a}
+.composer{display:flex;gap:8px;align-items:center;padding:10px 12px 16px;background:transparent}
+.input{flex:1;background:#fff;border-radius:999px;padding:12px 15px;color:#8494ad;box-shadow:0 1px 4px rgba(10,37,80,.12)}
+.send{width:46px;height:46px;border-radius:50%;background:var(--blue);color:#fff;display:grid;place-items:center;flex:none}
+.send svg{width:20px;height:20px}
+.react{align-self:flex-end;background:#fff;border-radius:999px;padding:2px 8px;font-size:11px;box-shadow:0 1px 3px rgba(0,0,0,.15);margin-top:-6px}
+/* onboarding */
+.onboard{background:linear-gradient(180deg,#0b63e5,#073a86);color:#fff;flex:1;display:flex;flex-direction:column;padding:26px 22px 20px}
+.logo{width:76px;height:76px;border-radius:24px;background:#fff;display:grid;place-items:center;margin:14px auto 18px;box-shadow:0 14px 30px rgba(0,0,0,.25)}
+.onboard h3{text-align:center;font-size:26px;line-height:1.15;margin:0;letter-spacing:-.02em}
+.onboard>p{text-align:center;opacity:.88;line-height:1.5;margin:12px 4px 20px}
+.field{background:#fff;border-radius:14px;padding:13px 15px;color:#0a1f3d;margin-bottom:10px}
+.field small{display:block;color:#8494ad;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.05em}
+.field b{font-size:16px}
+.dots{display:flex;gap:6px;justify-content:center;margin:16px 0 12px}
+.dots i{width:22px;height:5px;border-radius:99px;background:rgba(255,255,255,.35)}
+.dots i.on{background:#fff}
+.onboard .btn{background:#fff;color:var(--blue2)}
+.onboard .btn.ghost{background:transparent;color:#fff;border-color:rgba(255,255,255,.5);margin-top:9px}
+.lockline{text-align:center;font-size:12px;opacity:.85;margin-top:14px;line-height:1.45}
+/* radar */
+.radar{position:relative;height:288px;border-radius:20px;background:radial-gradient(circle at 50% 50%,#123f7d,#071d3a 72%);overflow:hidden;flex:none}
+.ring{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);border:1.5px solid rgba(147,197,253,.45);border-radius:50%}
+.sweep{position:absolute;left:50%;top:50%;width:46%;height:46%;transform-origin:0 0;background:conic-gradient(from 0deg,rgba(96,165,250,.55),transparent 70deg);border-radius:0 0 100% 0;animation:spin 5s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.sweep{animation:none}html{scroll-behavior:auto}}
+.you{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:46px;height:46px;border-radius:50%;background:#fff;color:var(--blue);display:grid;place-items:center;font-weight:900;border:4px solid var(--blue);z-index:2}
+.pin{position:absolute;transform:translate(-50%,-50%);text-align:center;color:#fff;font-size:10px;font-weight:750;z-index:2}
+.pin .av{margin:0 auto 3px;border:2.5px solid #fff}
+.person{display:flex;gap:11px;align-items:center;background:#fff;border-radius:16px;padding:10px 12px;box-shadow:0 1px 4px rgba(10,37,80,.08)}
+.person .main{flex:1}.person b{display:block;font-size:14px}.person small{color:#64748f}
+.mini-btn{background:var(--blue);color:#fff;border:0;border-radius:999px;padding:9px 14px;font:inherit;font-weight:800;font-size:12.5px;cursor:pointer;min-height:36px}
+.mini-btn.soft{background:var(--sky);color:var(--blue2)}
+/* clink / campfire / call */
+.clink-art{display:flex;align-items:center;justify-content:center;gap:0;margin:16px 0 6px}
+.mini-phone{width:86px;height:158px;border:7px solid #0b1220;border-radius:22px;background:linear-gradient(180deg,#dbeafe,#fff);display:grid;place-items:center;position:relative}
+.mini-phone.r{transform:rotate(9deg);margin-left:-8px}
+.mini-phone.l{transform:rotate(-9deg)}
+.clink-star{width:52px;height:52px;border-radius:50%;background:#f59e0b;color:#fff;display:grid;place-items:center;z-index:2;margin:0 -16px;box-shadow:0 8px 20px rgba(245,158,11,.5)}
+.code{font-size:30px;font-weight:900;letter-spacing:.18em;text-align:center;background:#fff;border:1.5px dashed #9db9dd;border-radius:16px;padding:14px 6px 14px 16px}
+.fire-head{background:linear-gradient(135deg,#7c2d12,#b45309);color:#fff;padding:14px 16px 12px}
+.call{background:linear-gradient(180deg,#0a3d84,#071d3a);color:#fff;flex:1;display:flex;flex-direction:column;align-items:center;padding:34px 20px 24px;text-align:center}
+.call h3{font-size:27px;margin:18px 0 4px}
+.call .sub{opacity:.85}
+.call-btns{display:flex;gap:16px;margin-top:auto}
+.cbtn{width:58px;height:58px;border-radius:50%;background:rgba(255,255,255,.16);display:grid;place-items:center;color:#fff}
+.cbtn svg{width:24px;height:24px}
+.cbtn.end{background:var(--red);transform:rotate(135deg)}
+.cbtn small{position:absolute}
+.call-labels{display:flex;gap:16px;font-size:10.5px;opacity:.85;margin-top:7px}
+.call-labels span{width:58px}
+/* settings */
+.set-row{display:flex;gap:12px;align-items:center;background:#fff;border-radius:15px;padding:12px;box-shadow:0 1px 3px rgba(10,37,80,.06)}
+.set-row .main{flex:1}.set-row b{display:block;font-size:14px}.set-row small{color:#64748f;line-height:1.35;display:block;margin-top:1px}
+.sic{width:38px;height:38px;border-radius:12px;display:grid;place-items:center;color:#fff;flex:none}
+.sic svg{width:19px;height:19px}
+.switch{width:50px;height:30px;border-radius:999px;background:#cbd5e1;position:relative;flex:none}
+.switch::after{content:"";position:absolute;top:3px;left:3px;width:24px;height:24px;border-radius:50%;background:#fff;box-shadow:0 1px 4px rgba(0,0,0,.25)}
+.switch.on{background:var(--green)}
+.switch.on::after{left:23px}
+.chev{color:#a3b2c7;font-size:19px;font-weight:800}
+.profile-head{text-align:center;padding:6px 0 2px}
+.profile-head .av{margin:0 auto}
+.profile-head h3{margin:10px 0 2px;font-size:20px}
+.profile-head p{margin:0;color:#64748f}
+.body.compact{gap:7px;padding:8px 14px}
+.body.compact .set-row{padding:8px 11px}
+.body.compact .sic{width:32px;height:32px;border-radius:10px}
+.body.compact .btn{padding:10px;min-height:42px}
+/* state guide */
+.guide{margin-top:34px;background:var(--panel);border:1px solid var(--line);border-radius:24px;padding:22px;box-shadow:var(--shadow)}
+.guide h2{margin:0 0 4px;font-size:22px;letter-spacing:-.01em}
+.guide>p{color:var(--muted);margin:0 0 18px;line-height:1.5}
+.states{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(210px,100%),1fr));gap:12px}
+.state{border:1.5px solid var(--line);border-radius:18px;padding:16px}
+.state .big{font-size:21px;font-weight:900;margin-bottom:6px}
+.state b{display:block;margin-bottom:4px}
+.state p{margin:0;color:var(--muted);font-size:13.5px;line-height:1.45}
+.paths{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr));gap:12px;margin-top:12px}
+.path{border-radius:18px;padding:16px;line-height:1.45;font-size:14px}
+.path b{display:block;font-size:15px;margin-bottom:4px}
+.path.internet{background:var(--sky);color:#123f7d}
+.path.mesh{background:#dcfce7;color:#14532d}
+.path.wait{background:var(--amberbg);color:#7c4a03}
+@media (prefers-color-scheme:dark){.path.internet{color:#bfdbfe}.path.mesh{background:#052e16;color:#bbf7d0}.path.wait{background:#451a03;color:#fde68a}}
+footer{color:var(--muted);font-size:13px;text-align:center;padding:26px 10px 0;line-height:1.5}
+/* lightbox */
+dialog{border:0;border-radius:26px;padding:18px;background:var(--panel);color:var(--ink);max-width:min(94vw,400px);box-shadow:var(--shadow)}
+dialog::backdrop{background:rgba(4,15,35,.72)}
+dialog .close{float:right}
+@media (max-width:520px){.wrap{padding:16px 12px 56px}.card{padding:15px 10px}.count{display:none}}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header class="hero">
+    <div>
+      <h1>Reach <span>wireframes</span></h1>
+      <p>Every core screen, in phone frames. Blue numbers on a screen match the notes under it. Tap ⤢ to see a screen bigger.</p>
+    </div>
+    <div class="legend" aria-label="Legend">
+      <span><i class="dot" style="background:#22c55e"></i>Online</span>
+      <span><i class="dot" style="background:#0b63e5"></i>Bluetooth nearby</span>
+      <span><i class="dot" style="background:#f59e0b"></i>Waiting to send</span>
+      <span>✓✓ Delivered</span>
+    </div>
+  </header>
+
+  <div class="flow" aria-label="App flow">
+    <b>Flow</b><span>Onboarding</span><i>→</i><span>Chats</span><i>→</i><span>DM</span><i>→</i><span>Radar</span><i>→</i><span>Clink</span><i>→</i><span>Campfire</span><i>→</i><span>Group</span><i>→</i><span>Call</span><i>→</i><span>Settings</span>
+  </div>
+
+  <nav class="filters" aria-label="Filter screens">
+    <button data-f="all" aria-pressed="true">All screens</button>
+    <button data-f="start" aria-pressed="false">Start</button>
+    <button data-f="messages" aria-pressed="false">Messages</button>
+    <button data-f="nearby" aria-pressed="false">Nearby</button>
+    <button data-f="more" aria-pressed="false">Call &amp; settings</button>
+    <span class="count" id="count">11 screens</span>
+  </nav>
+
+  <main class="grid" id="grid">
+
+  <!-- 1 ONBOARDING -->
+  <article class="card" data-cat="start">
+    <div class="card-head"><span class="num">1</span><h2>Onboarding</h2><span class="tag">Start</span><button class="expand" aria-label="Enlarge Onboarding">⤢</button></div>
+    <div class="phone-wrap"><span class="mark" style="top:47%;right:-6px">1</span><span class="mark" style="bottom:9%;right:-6px">2</span>
+      <div class="phone"><div class="screen"><div class="notch"></div>
+        <div class="status" style="background:#0b63e5;color:#fff"><span>9:41</span><span class="icons">▂▄▆ ▰</span></div>
+        <div class="onboard">
+          <div class="logo"><svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="#0b63e5" stroke-width="2.4" stroke-linecap="round"><circle cx="12" cy="12" r="2.2" fill="#0b63e5" stroke="none"/><path d="M7.5 16.5a6.4 6.4 0 0 1 0-9M16.5 7.5a6.4 6.4 0 0 1 0 9M5 19a10 10 0 0 1 0-14M19 5a10 10 0 0 1 0 14"/></svg></div>
+          <h3>Message anyone.<br>Even offline.</h3>
+          <p>Reach works over the internet — and phone-to-phone over Bluetooth when there is none.</p>
+          <div class="field"><small>Your name</small><b>Aarav</b></div>
+          <div class="field"><small>Username</small><b>@aarav</b></div>
+          <div class="dots"><i class="on"></i><i></i><i></i></div>
+          <button class="btn">Create my account</button>
+          <button class="btn ghost">I have a backup key</button>
+          <div class="lockline">🔒 Your keys are created on this phone.<br>Only you can read your messages.</div>
+        </div>
+      </div></div>
+    </div>
+    <ul class="notes">
+      <li><span class="mk">1</span><span><b>Name + username only.</b> No long form before first chat.</span></li>
+      <li><span class="mk">2</span><span><b>Backup key path</b> sits beside sign-up, not buried in settings.</span></li>
+    </ul>
+  </article>
+
+  <!-- 2 CHATS LIST -->
+  <article class="card" data-cat="messages">
+    <div class="card-head"><span class="num">2</span><h2>Chats list</h2><span class="tag">Home</span><button class="expand" aria-label="Enlarge Chats list">⤢</button></div>
+    <div class="phone-wrap"><span class="mark" style="top:24%;right:-6px">1</span><span class="mark" style="top:56%;right:-6px">2</span>
+      <div class="phone"><div class="screen"><div class="notch"></div>
+        <div class="status" style="background:#0b63e5;color:#fff"><span>9:41</span><span>▂▄▆ ▰</span></div>
+        <div class="appbar"><div class="row"><h3>Reach</h3><span class="sp"></span><span class="ic">⌕</span><span class="ic">⋮</span></div></div>
+        <div class="body">
+          <div class="search">⌕&nbsp; Search chats and people</div>
+          <div>
+            <div class="chat-row"><span class="av" style="background:#7c3aed">M<i class="online-dot"></i></span><div class="main"><b>Meera</b><p><span class="ticks read">✓✓</span> See you at 6 then</p></div><div class="meta"><span style="color:#128c4a;font-weight:800">9:38</span><span class="badge">2</span></div></div>
+            <div class="chat-row"><span class="av" style="background:#0891b2">W</span><div class="main"><b>Weekend Crew</b><p>Priya: booking the cab now</p></div><div class="meta"><span>9:12</span><span class="badge">5</span></div></div>
+            <div class="chat-row"><span class="av" style="background:#db2777">S</span><div class="main"><b>Sana</b><p>🎙 Voice note · 0:42</p></div><div class="meta"><span>Yesterday</span></div></div>
+            <div class="chat-row"><span class="av" style="background:#ea580c">R</span><div class="main"><b>Rohan <span class="pill blue">Bluetooth</span></b><p><span class="ticks grey">✓✓</span> Got it, thanks!</p></div><div class="meta"><span>Yesterday</span></div></div>
+            <div class="chat-row"><span class="av" style="background:#16a34a">K</span><div class="main"><b>Kabir</b><p><span class="clock">◷</span> Waiting to send…</p></div><div class="meta"><span>Mon</span></div></div>
+            <div class="chat-row"><span class="av" style="background:#475569">A</span><div class="main"><b>Ananya</b><p>📷 Photo</p></div><div class="meta"><span>Sun</span></div></div>
+          </div>
+        </div>
+        <div class="fab"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M21 11.5a8.5 8.5 0 0 1-12.4 7.5L3 21l2-5.6A8.5 8.5 0 1 1 21 11.5z"/><path d="M12 8v6M9 11h6"/></svg></div>
+        <nav class="tabbar">
+          <div class="on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 11.5a8.5 8.5 0 0 1-12.4 7.5L3 21l2-5.6A8.5 8.5 0 1 1 21 11.5z"/></svg>Chats</div>
+          <div><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="2"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="10"/></svg>Radar</div>
+          <div><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3c2 4 6 5.5 6 10a6 6 0 0 1-12 0c0-2 1-3.5 2-5 .8 1.2 1.6 2 3 2.5C10.6 8 11 5.5 12 3z"/></svg>Campfire</div>
+          <div><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 5-6 8-6s6.5 2 8 6"/></svg>Profile</div>
+        </nav>
+      </div></div>
+    </div>
+    <ul class="notes">
+      <li><span class="mk">1</span><span><b>Unread, ticks, voice &amp; photo</b> readable at a glance, like WhatsApp.</span></li>
+      <li><span class="mk">2</span><span><b>Bluetooth / waiting</b> shown right in the list — never hidden.</span></li>
+    </ul>
+  </article>
+
+  <!-- 3 DM ONLINE -->
+  <article class="card" data-cat="messages">
+    <div class="card-head"><span class="num">3</span><h2>DM chat — online</h2><span class="tag">Internet</span><button class="expand" aria-label="Enlarge DM online">⤢</button></div>
+    <div class="phone-wrap"><span class="mark" style="top:15%;right:-6px">1</span><span class="mark" style="bottom:22%;right:-6px">2</span>
+      <div class="phone"><div class="screen chat-bg"><div class="notch"></div>
+        <div class="status" style="background:#0b63e5;color:#fff"><span>9:41</span><span>▂▄▆ ▰</span></div>
+        <div class="appbar"><div class="row"><span>‹</span><span class="av sm" style="background:#7c3aed">M</span><div><h3 style="font-size:16px">Meera</h3><small>online</small></div><span class="sp"></span><span class="ic">📹</span><span class="ic">📞</span></div></div>
+        <div class="msgs">
+          <span class="day">Today</span>
+          <span class="pill amber" style="align-self:center">🔒 End-to-end encrypted</span>
+          <div class="bub them">Reached the lake. Look at this!<span class="t">9:31</span></div>
+          <div class="bub them" style="width:72%"><div class="photo"></div><span class="t">9:31</span></div>
+          <div class="bub me">Wow. Sending the location pin now<span class="t">9:33 <span class="ticks read">✓✓</span></span></div>
+          <div class="bub me">See you at 6 then<span class="t">9:38 <span class="ticks read">✓✓</span></span></div>
+          <div class="react">❤️ 1</div>
+          <div class="bub them" style="color:#64748f">Meera is typing…</div>
+        </div>
+        <div class="composer"><span class="input">😊&nbsp; Message</span><span class="send"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M3 20v-6l8-2-8-2V4l19 8z"/></svg></span></div>
+      </div></div>
+    </div>
+    <ul class="notes">
+      <li><span class="mk">1</span><span><b>Presence + call buttons</b> in the header, one tap away.</span></li>
+      <li><span class="mk">2</span><span><b>Blue ✓✓ = read.</b> Ticks only change on a real receipt.</span></li>
+    </ul>
+  </article>
+
+  <!-- 4 DM OFFLINE -->
+  <article class="card" data-cat="messages">
+    <div class="card-head"><span class="num">4</span><h2>DM chat — offline</h2><span class="tag">Bluetooth mesh</span><button class="expand" aria-label="Enlarge DM offline">⤢</button></div>
+    <div class="phone-wrap"><span class="mark" style="top:21%;right:-6px">1</span><span class="mark" style="bottom:30%;right:-6px">2</span><span class="mark" style="bottom:13%;right:-6px">3</span>
+      <div class="phone"><div class="screen chat-bg"><div class="notch"></div>
+        <div class="status" style="background:#0b63e5;color:#fff"><span>9:41</span><span>✕ ▰</span></div>
+        <div class="appbar"><div class="row"><span>‹</span><span class="av sm" style="background:#ea580c">R</span><div><h3 style="font-size:16px">Rohan</h3><small>Bluetooth nearby · no internet</small></div><span class="sp"></span><span class="ic">📞</span></div></div>
+        <div class="banner amber"><span style="font-size:17px">ᛒ</span><span><b>You’re offline — sending by Bluetooth</b>Messages hop phone-to-phone nearby. Keep Reach open.</span></div>
+        <div class="msgs">
+          <div class="bub me">We’re at gate 3<span class="t">9:36 <span class="ticks grey">✓✓</span> via Bluetooth</span></div>
+          <div class="bub them">Coming. Two minutes<span class="t">9:37 · via Bluetooth</span></div>
+          <div class="bub me waiting">Bring the charger also<span class="t"><span class="clock">◷ Waiting to send</span></span></div>
+          <div class="bub me waiting">📷 Photo<span class="t"><span class="clock">◷ Waiting for a path…</span></span></div>
+          <span class="pill grey" style="align-self:center">Queued messages send automatically</span>
+        </div>
+        <div class="composer"><span class="input">😊&nbsp; Message — works offline</span><span class="send"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M3 20v-6l8-2-8-2V4l19 8z"/></svg></span></div>
+      </div></div>
+    </div>
+    <ul class="notes">
+      <li><span class="mk">1</span><span><b>Offline is said out loud</b> — banner + header, no silent failure.</span></li>
+      <li><span class="mk">2</span><span><b>Honest ticks:</b> ✓✓ only after the other phone confirms.</span></li>
+      <li><span class="mk">3</span><span><b>◷ Waiting</b> stays queued until a Bluetooth or internet path appears.</span></li>
+    </ul>
+  </article>
+
+  <!-- 5 RADAR -->
+  <article class="card" data-cat="nearby">
+    <div class="card-head"><span class="num">5</span><h2>Radar — nearby people</h2><span class="tag">Nearby</span><button class="expand" aria-label="Enlarge Radar">⤢</button></div>
+    <div class="phone-wrap"><span class="mark" style="top:32%;right:-6px">1</span><span class="mark" style="bottom:8%;right:-6px">2</span>
+      <div class="phone"><div class="screen"><div class="notch"></div>
+        <div class="status" style="background:#0b63e5;color:#fff"><span>9:41</span><span>▂▄▆ ▰</span></div>
+        <div class="appbar"><div class="row"><div><h3>Radar</h3><small>People with Reach near you</small></div><span class="sp"></span><span class="pill green">● Visible</span></div></div>
+        <div class="body">
+          <div class="radar">
+            <span class="ring" style="width:110px;height:110px"></span><span class="ring" style="width:190px;height:190px"></span><span class="ring" style="width:268px;height:268px"></span>
+            <span class="sweep"></span><span class="you">You</span>
+            <span class="pin" style="left:68%;top:26%"><span class="av sm" style="background:#db2777">S</span>Sana · 12 m</span>
+            <span class="pin" style="left:26%;top:38%"><span class="av sm" style="background:#ea580c">R</span>Rohan · 25 m</span>
+            <span class="pin" style="left:60%;top:74%"><span class="av sm" style="background:#16a34a">K</span>Kabir · 40 m</span>
+          </div>
+          <div class="person"><span class="av" style="background:#db2777">S</span><div class="main"><b>Sana</b><small>12 m away · Bluetooth</small></div><button class="mini-btn">Say hi</button></div>
+          <div class="person"><span class="av" style="background:#ea580c">R</span><div class="main"><b>Rohan</b><small>25 m away · already chatting</small></div><button class="mini-btn soft">Open</button></div>
+          <span class="pill grey" style="align-self:center">Only people who chose to be visible appear</span>
+        </div>
+        <nav class="tabbar"><div>💬<span>Chats</span></div><div class="on">◎<span>Radar</span></div><div>🔥<span>Campfire</span></div><div>👤<span>Profile</span></div></nav>
+      </div></div>
+    </div>
+    <ul class="notes">
+      <li><span class="mk">1</span><span><b>Distance, not a map pin</b> — near / far, no exact location shared.</span></li>
+      <li><span class="mk">2</span><span><b>Visibility is opt-in</b> and its state is always on screen.</span></li>
+    </ul>
+  </article>
+
+  <!-- 6 CLINK -->
+  <article class="card" data-cat="nearby">
+    <div class="card-head"><span class="num">6</span><h2>Clink — connect nearby</h2><span class="tag">Nearby</span><button class="expand" aria-label="Enlarge Clink">⤢</button></div>
+    <div class="phone-wrap"><span class="mark" style="top:36%;right:-6px">1</span><span class="mark" style="bottom:20%;right:-6px">2</span>
+      <div class="phone"><div class="screen"><div class="notch"></div>
+        <div class="status"><span>9:41</span><span>▂▄▆ ▰</span></div>
+        <div class="body" style="padding-top:22px">
+          <h3 style="text-align:center;font-size:24px;margin:0">Clink to connect</h3>
+          <p style="text-align:center;color:#64748f;line-height:1.5;margin:0 8px">Hold your phones close. No number, no QR scanning in the dark.</p>
+          <div class="clink-art">
+            <div class="mini-phone l"><span class="av" style="background:#2563eb">A</span></div>
+            <div class="clink-star"><svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l2.4 7.2L22 12l-7.6 2.8L12 22l-2.4-7.2L2 12l7.6-2.8z"/></svg></div>
+            <div class="mini-phone r"><span class="av" style="background:#db2777">S</span></div>
+          </div>
+          <div class="person"><span class="av" style="background:#db2777">S</span><div class="main"><b>Sana is nearby</b><small>Check this code matches her phone</small></div></div>
+          <div class="code">482 913</div>
+          <button class="btn">Codes match — connect</button>
+          <button class="btn ghost">Not now</button>
+        </div>
+      </div></div>
+    </div>
+    <ul class="notes">
+      <li><span class="mk">1</span><span><b>One gesture:</b> phones close together, person found for you.</span></li>
+      <li><span class="mk">2</span><span><b>Matching code</b> on both phones stops connecting to a stranger.</span></li>
+    </ul>
+  </article>
+
+  <!-- 7 CAMPFIRE -->
+  <article class="card" data-cat="nearby">
+    <div class="card-head"><span class="num">7</span><h2>Campfire</h2><span class="tag">Temporary</span><button class="expand" aria-label="Enlarge Campfire">⤢</button></div>
+    <div class="phone-wrap"><span class="mark" style="top:16%;right:-6px">1</span><span class="mark" style="bottom:24%;right:-6px">2</span>
+      <div class="phone"><div class="screen chat-bg"><div class="notch"></div>
+        <div class="status" style="background:#7c2d12;color:#fff"><span>9:41</span><span>✕ ▰</span></div>
+        <div class="fire-head"><div class="row" style="display:flex;gap:10px;align-items:center"><span style="font-size:24px">🔥</span><div><h3 style="margin:0;font-size:17px">Lake Campfire</h3><small style="opacity:.9">6 people here · Bluetooth</small></div><span style="flex:1"></span><span class="pill amber">Burns in 2:14:08</span></div></div>
+        <div class="banner blue"><span>🔒</span><span><b>Only people at this fire can read this</b>Encrypted for this group. It all burns when the fire ends.</span></div>
+        <div class="msgs">
+          <div class="bub them"><div class="who" style="color:#db2777">Sana</div>Food is ready, come down!<span class="t">9:20</span></div>
+          <div class="bub them" style="width:68%"><div class="who" style="color:#16a34a">Kabir</div><div class="photo" style="height:82px"></div><span class="t">9:24</span></div>
+          <div class="bub me">On my way 🏃<span class="t">9:26 <span class="ticks grey">✓✓</span></span></div>
+          <span class="pill grey" style="align-self:center">Meera joined the fire</span>
+        </div>
+        <div class="composer"><span class="input">Message the fire…</span><span class="send" style="background:#b45309"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M3 20v-6l8-2-8-2V4l19 8z"/></svg></span></div>
+      </div></div>
+    </div>
+    <ul class="notes">
+      <li><span class="mk">1</span><span><b>Countdown always visible</b> — everyone knows when it burns.</span></li>
+      <li><span class="mk">2</span><span><b>Photos encrypted for the fire</b>; outsiders nearby see nothing.</span></li>
+    </ul>
+  </article>
+
+  <!-- 8 GROUP -->
+  <article class="card" data-cat="messages">
+    <div class="card-head"><span class="num">8</span><h2>Group chat</h2><span class="tag">Messages</span><button class="expand" aria-label="Enlarge Group chat">⤢</button></div>
+    <div class="phone-wrap"><span class="mark" style="bottom:26%;right:-6px">1</span><span class="mark" style="top:15%;right:-6px">2</span>
+      <div class="phone"><div class="screen chat-bg"><div class="notch"></div>
+        <div class="status" style="background:#0b63e5;color:#fff"><span>9:41</span><span>▂▄▆ ▰</span></div>
+        <div class="appbar"><div class="row"><span>‹</span><span class="av sm" style="background:#0891b2">W</span><div><h3 style="font-size:16px">Weekend Crew</h3><small>6 members · 4 online</small></div><span class="sp"></span><span class="ic">📞</span></div></div>
+        <div class="msgs">
+          <span class="day">Today</span>
+          <div class="bub them"><div class="who" style="color:#7c3aed">Meera</div>Train or cab tomorrow?<span class="t">8:52</span></div>
+          <div class="bub them"><div class="who" style="color:#db2777">Priya</div><div style="background:#eef3fa;border-radius:9px;padding:6px 8px;margin-bottom:5px;font-size:12px;color:#52637a"><b style="color:#7c3aed">Meera</b><br>Train or cab tomorrow?</div>Cab. Booking now 🚕<span class="t">9:12</span></div>
+          <div class="bub me">Split it 6 ways?<span class="t">9:14 <span class="ticks grey">✓✓</span></span></div>
+          <span class="pill grey" style="align-self:flex-end">Delivered to 4 of 6 · 2 waiting</span>
+          <div class="bub them"><div class="who" style="color:#16a34a">Kabir</div>Yes. Send the total<span class="t">9:15</span></div>
+        </div>
+        <div class="composer"><span class="input">😊&nbsp; Message</span><span class="send"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M3 20v-6l8-2-8-2V4l19 8z"/></svg></span></div>
+      </div></div>
+    </div>
+    <ul class="notes">
+      <li><span class="mk">1</span><span><b>“4 of 6”</b> — group delivery is counted honestly, not faked.</span></li>
+      <li><span class="mk">2</span><span><b>Coloured names + replies</b> keep a busy group readable.</span></li>
+    </ul>
+  </article>
+
+  <!-- 9 CALL -->
+  <article class="card" data-cat="more">
+    <div class="card-head"><span class="num">9</span><h2>Voice call</h2><span class="tag">Call</span><button class="expand" aria-label="Enlarge Voice call">⤢</button></div>
+    <div class="phone-wrap"><span class="mark" style="top:20%;right:-6px">1</span><span class="mark" style="bottom:12%;right:-6px">2</span>
+      <div class="phone"><div class="screen"><div class="notch"></div>
+        <div class="status" style="background:#0a3d84;color:#fff"><span>9:41</span><span>▂▄▆ ▰</span></div>
+        <div class="call">
+          <span class="pill" style="background:rgba(255,255,255,.16);color:#fff">🔒 End-to-end encrypted</span>
+          <span class="av lg" style="background:#7c3aed;margin-top:26px;border:4px solid rgba(255,255,255,.35)">M</span>
+          <h3>Meera</h3>
+          <div class="sub">04:32 · Internet · Good quality</div>
+          <div class="sub" style="margin-top:14px;font-size:12px;opacity:.7">If internet drops, Reach will say so<br>and try to reconnect — no silent freeze.</div>
+          <div class="call-btns">
+            <span class="cbtn">🎙</span><span class="cbtn">🔊</span><span class="cbtn">📹</span><span class="cbtn end">📞</span>
+          </div>
+          <div class="call-labels"><span>Mute</span><span>Speaker</span><span>Video</span><span>End</span></div>
+        </div>
+      </div></div>
+    </div>
+    <ul class="notes">
+      <li><span class="mk">1</span><span><b>Encryption + connection path</b> stated on the call screen.</span></li>
+      <li><span class="mk">2</span><span><b>Big thumb targets</b>, red end-call where hands expect it.</span></li>
+    </ul>
+  </article>
+
+  <!-- 10 SETTINGS -->
+  <article class="card" data-cat="more">
+    <div class="card-head"><span class="num">10</span><h2>Profile &amp; settings</h2><span class="tag">Settings</span><button class="expand" aria-label="Enlarge Profile and settings">⤢</button></div>
+    <div class="phone-wrap"><span class="mark" style="top:34%;right:-6px">1</span><span class="mark" style="bottom:18%;right:-6px">2</span>
+      <div class="phone"><div class="screen"><div class="notch"></div>
+        <div class="status"><span>9:41</span><span>▂▄▆ ▰</span></div>
+        <div class="body compact">
+          <div class="profile-head"><span class="av lg" style="background:#2563eb;width:54px;height:54px;font-size:22px">A</span><h3 style="margin:6px 0 1px;font-size:18px">Aarav</h3><p>@aarav</p></div>
+          <div class="set-row"><span class="sic" style="background:#0b63e5">◎</span><div class="main"><b>Visible on Radar</b><small>Nearby people can find you</small></div><span class="switch on"></span></div>
+          <div class="set-row"><span class="sic" style="background:#7c3aed">🔔</span><div class="main"><b>Notifications</b><small>Sound and previews</small></div><span class="chev">›</span></div>
+          <div class="set-row"><span class="sic" style="background:#64748b">🔕</span><div class="main"><b>Muted chats</b><small>2 chats muted</small></div><span class="chev">›</span></div>
+          <div class="set-row"><span class="sic" style="background:#16a34a">🔑</span><div class="main"><b>Key backup</b><small>Backed up · tap to view or redo</small></div><span class="pill green">✓ Done</span></div>
+          <div class="set-row"><span class="sic" style="background:#dc2626">⊘</span><div class="main"><b>Blocked people</b><small>2 people</small></div><span class="chev">›</span></div>
+          <button class="btn danger">Delete account</button>
+        </div>
+        <nav class="tabbar"><div>💬<span>Chats</span></div><div>◎<span>Radar</span></div><div>🔥<span>Campfire</span></div><div class="on">👤<span>Profile</span></div></nav>
+      </div></div>
+    </div>
+    <ul class="notes">
+      <li><span class="mk">1</span><span><b>Radar visibility toggle</b> first — the privacy switch people look for.</span></li>
+      <li><span class="mk">2</span><span><b>Key backup, blocked, delete</b> all one tap from profile.</span></li>
+    </ul>
+  </article>
+
+  <!-- 11 BLOCKED -->
+  <article class="card" data-cat="more">
+    <div class="card-head"><span class="num">11</span><h2>Blocked people</h2><span class="tag">Safety</span><button class="expand" aria-label="Enlarge Blocked people">⤢</button></div>
+    <div class="phone-wrap"><span class="mark" style="top:30%;right:-6px">1</span><span class="mark" style="bottom:16%;right:-6px">2</span>
+      <div class="phone"><div class="screen"><div class="notch"></div>
+        <div class="status" style="background:#0b63e5;color:#fff"><span>9:41</span><span>▂▄▆ ▰</span></div>
+        <div class="appbar"><div class="row"><span>‹</span><div><h3 style="font-size:17px">Blocked people</h3><small>They can’t message or find you</small></div></div></div>
+        <div class="body">
+          <div class="banner blue" style="margin:0"><span>🛡</span><span>Blocked people can’t message you, call you, or see you on Radar. They are not told.</span></div>
+          <div class="person"><span class="av" style="background:#94a3b8">?</span><div class="main"><b>Unknown user</b><small>Blocked 12 Dec</small></div><button class="mini-btn soft">Unblock</button></div>
+          <div class="person"><span class="av" style="background:#94a3b8">V</span><div class="main"><b>Vikram</b><small>Blocked 28 Nov</small></div><button class="mini-btn soft">Unblock</button></div>
+          <div style="flex:1"></div>
+          <button class="btn ghost">+ Block someone</button>
+          <p style="text-align:center;color:#8494ad;font-size:12px;line-height:1.5;margin:0">You can also block from any chat:<br>tap their name → Block.</p>
+        </div>
+      </div></div>
+    </div>
+    <ul class="notes">
+      <li><span class="mk">1</span><span><b>What blocking does</b> is written in plain words at the top.</span></li>
+      <li><span class="mk">2</span><span><b>Unblock is reversible</b> and asks before it takes effect.</span></li>
+    </ul>
+  </article>
+
+  </main>
+
+  <!-- STATE GUIDE -->
+  <section class="guide" aria-label="Message states">
+    <h2>Message states — always honest</h2>
+    <p>A tick never moves until the other phone really confirms. If there is no path, Reach says “waiting” instead of pretending.</p>
+    <div class="states">
+      <div class="state"><div class="big" style="color:var(--amber)">◷</div><b>Waiting to send</b><p>Saved on your phone. No internet and no Bluetooth path yet. Sends itself when one appears.</p></div>
+      <div class="state"><div class="big" style="color:#8494ad">✓</div><b>Sent</b><p>Left your phone — to the network, or to a nearby phone carrying it onward.</p></div>
+      <div class="state"><div class="big" style="color:#8494ad">✓✓</div><b>Delivered</b><p>Their phone confirmed it arrived. In groups: “Delivered to 4 of 6”.</p></div>
+      <div class="state"><div class="big" style="color:var(--blue)">✓✓</div><b>Read</b><p>Blue only when they opened it — and only if read receipts are on.</p></div>
+    </div>
+    <div class="paths">
+      <div class="path internet"><b>🌐 Internet path</b>Normal delivery, calls, photos and voice notes.</div>
+      <div class="path mesh"><b>ᛒ Bluetooth mesh path</b>No internet: messages hop between nearby Reach phones until they arrive.</div>
+      <div class="path wait"><b>◷ Waiting for network</b>No path at all: queued safely, clearly labelled, never marked delivered.</div>
+    </div>
+  </section>
+
+  <footer>Wireframes for discussion — demo names only. Layout, states and wording are the proposal; colours follow Reach blue.</footer>
+</div>
+
+<dialog id="lightbox" aria-label="Enlarged screen">
+  <button class="expand close" id="lb-close" aria-label="Close">✕</button>
+  <h2 id="lb-title" style="margin:4px 0 14px;font-size:19px"></h2>
+  <div id="lb-body"></div>
+</dialog>
+
+<script>
+(function(){
+  var buttons=document.querySelectorAll('.filters button');
+  var cards=document.querySelectorAll('.card');
+  var count=document.getElementById('count');
+  buttons.forEach(function(btn){
+    btn.addEventListener('click',function(){
+      buttons.forEach(function(b){b.setAttribute('aria-pressed','false')});
+      btn.setAttribute('aria-pressed','true');
+      var f=btn.getAttribute('data-f'),n=0;
+      cards.forEach(function(c){
+        var show=(f==='all'||c.getAttribute('data-cat')===f);
+        c.hidden=!show; if(show)n++;
+      });
+      count.textContent=n+(n===1?' screen':' screens');
+    });
+  });
+  var dlg=document.getElementById('lightbox');
+  document.querySelectorAll('.expand:not(.close)').forEach(function(btn){
+    btn.addEventListener('click',function(){
+      var card=btn.closest('.card');
+      document.getElementById('lb-title').textContent=card.querySelector('h2').textContent;
+      var body=document.getElementById('lb-body');
+      body.innerHTML='';
+      body.appendChild(card.querySelector('.phone-wrap').cloneNode(true));
+      if(dlg.showModal)dlg.showModal();
+    });
+  });
+  document.getElementById('lb-close').addEventListener('click',function(){dlg.close()});
+  dlg.addEventListener('click',function(e){if(e.target===dlg)dlg.close()});
+})();
+</script>
+</body>
+</html>

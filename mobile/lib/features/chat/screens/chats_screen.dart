@@ -307,7 +307,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
               localPath: _myPicPath,
               picUrl: widget.messageService.profilePictureUrl,
               size: 34,
-              bgColor: AppColors.primary,
+              bgColor: Colors.white24,
             ),
           ),
         ),

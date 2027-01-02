@@ -74,10 +74,15 @@ class _CreateGroupScreenState extends State<CreateGroupScreen> {
               padding: EdgeInsets.all(16),
               child: SizedBox(
                   width: 20, height: 20,
-                  child: CircularProgressIndicator(strokeWidth: 2)),
+                  child: CircularProgressIndicator(
+                      strokeWidth: 2, color: Colors.white)),
             )
           else
             TextButton(
+              style: TextButton.styleFrom(
+                foregroundColor: Colors.white,
+                disabledForegroundColor: Colors.white54,
+              ),
               onPressed:
                   _nameController.text.trim().isEmpty || _selected.isEmpty
                       ? null

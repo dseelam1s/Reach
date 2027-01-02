@@ -3,34 +3,40 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 class AppColors {
-  // ── Accent (Beacon: cobalt hero, coral for presence/nearby) ──────────────
-  static const Color primary     = Color(0xFF2544FF);  // cobalt — light mode
-  static const Color primaryDark = Color(0xFF5C74FF);  // lifted cobalt — dark mode
+  // Colours follow design/wireframes.html.
+  // ── Accent (Reach blue; coral for presence/nearby) ───────────────────────
+  static const Color primary     = Color(0xFF0B63E5);  // light mode
+  static const Color primaryDark = Color(0xFF2F7BF0);  // lifted — dark mode
+  static const Color primaryDeep = Color(0xFF0A4FC0);  // dark-mode top bars
   static const Color coral       = Color(0xFFFF5C39);  // nearby / BLE presence
   static const Color coralSoft   = Color(0xFFFF8A6E);
 
   // ── Legacy aliases (existing screens compile unchanged) ───────────────────
   static const Color teal      = primary;
   static const Color tealLight = primaryDark;
-  static const Color tealSoft  = Color(0xFFD9E0FF);
+  static const Color tealSoft  = Color(0xFFDBEAFE);
   static const Color mint      = primary;
   static const Color mintDark  = primaryDark;
-  static const Color mintSoft  = Color(0xFFD9E0FF);
+  static const Color mintSoft  = Color(0xFFDBEAFE);
   static const Color blue      = primary;
   static const Color blueDark  = primaryDark;
   static const Color amber     = Color(0xFFFF9500);
   static const Color amberSoft = Color(0xFFFFB340);
 
-  // ── Light theme (white ground, lavender surfaces, navy ink) ──────────────
-  static const Color bg            = Color(0xFFFFFFFF);
-  static const Color surface       = Color(0xFFF4F6FF);
-  static const Color card          = Color(0xFFEEF1FF);
-  static const Color cardHover     = Color(0xFFE2E7FF);
-  static const Color divider       = Color(0xFFE3E7F7);
-  static const Color inputBg       = Color(0xFFEEF1FF);
-  static const Color textPrimary   = Color(0xFF14183C);
-  static const Color textSecondary = Color(0xFF3E4568);
-  static const Color textMuted     = Color(0xFF9AA3C8);
+  // ── Campfire top bar (brown to amber) ─────────────────────────────────────
+  static const Color fireDeep = Color(0xFF7C2D12);
+  static const Color fire     = Color(0xFFB45309);
+
+  // ── Light theme (pale blue ground, white cards, navy ink) ────────────────
+  static const Color bg            = Color(0xFFF4F7FC);
+  static const Color surface       = Color(0xFFE8EFF8);
+  static const Color card          = Color(0xFFFFFFFF);
+  static const Color cardHover     = Color(0xFFEEF3FA);
+  static const Color divider       = Color(0xFFE2EAF5);
+  static const Color inputBg       = Color(0xFFE7EEF8);
+  static const Color textPrimary   = Color(0xFF0A1F3D);
+  static const Color textSecondary = Color(0xFF52637A);
+  static const Color textMuted     = Color(0xFF5F6F8A);
 
   // Legacy light aliases
   static const Color lightBg            = bg;
@@ -44,21 +50,21 @@ class AppColors {
   static const Color lightTextMuted     = textMuted;
 
   // ── Dark theme (deep navy, not black — Beacon night) ─────────────────────
-  static const Color darkBg            = Color(0xFF0B0E22);
-  static const Color darkSurface       = Color(0xFF131735);
-  static const Color darkCard          = Color(0xFF1B2045);
-  static const Color darkCardHover     = Color(0xFF242A58);
-  static const Color darkDivider       = Color(0xFF262C5A);
-  static const Color darkInputBg       = Color(0xFF131735);
-  static const Color darkTextPrimary   = Color(0xFFEEF1FF);
-  static const Color darkTextSecondary = Color(0xFFB9C0E4);
-  static const Color darkTextMuted     = Color(0xFF6E77A8);
+  static const Color darkBg            = Color(0xFF081120);
+  static const Color darkSurface       = Color(0xFF0E1C33);
+  static const Color darkCard          = Color(0xFF14264A);
+  static const Color darkCardHover     = Color(0xFF1B3158);
+  static const Color darkDivider       = Color(0xFF203657);
+  static const Color darkInputBg       = Color(0xFF0E1C33);
+  static const Color darkTextPrimary   = Color(0xFFEAF2FF);
+  static const Color darkTextSecondary = Color(0xFFBCCBE2);
+  static const Color darkTextMuted     = Color(0xFF9DB1CC);
 
   // ── Status ────────────────────────────────────────────────────────────────
-  static const Color online     = Color(0xFF34C759);
-  static const Color offline    = Color(0xFF9AA3C8);
+  static const Color online     = Color(0xFF22C55E);
+  static const Color offline    = Color(0xFF8494AD);
   static const Color delivered  = primary;
-  static const Color error      = Color(0xFFFF3B30);
+  static const Color error      = Color(0xFFDC2626);
   static const Color signal     = coral;      // BLE / nearby presence
   static const Color signalSoft = coralSoft;
 }
@@ -91,7 +97,7 @@ class AppDepth {
   static const LinearGradient cobalt = LinearGradient(
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
-    colors: [Color(0xFF4B63FF), AppColors.primary],
+    colors: [Color(0xFF3B82F6), AppColors.primary],
   );
 
   /// Presence gradient — the warm one, for anything "near you".
@@ -99,6 +105,13 @@ class AppDepth {
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
     colors: [AppColors.coralSoft, AppColors.coral],
+  );
+
+  /// Campfire top bar.
+  static const LinearGradient fireBar = LinearGradient(
+    begin: Alignment.topLeft,
+    end: Alignment.bottomRight,
+    colors: [AppColors.fireDeep, AppColors.fire],
   );
 
   /// Shared motion language: everything eases the same way.
@@ -186,28 +199,32 @@ class AppTheme {
         onError: Colors.white,
       ),
       appBarTheme: AppBarTheme(
-        backgroundColor: bg,
-        foregroundColor: textPrimary,
+        backgroundColor: isDark ? AppColors.primaryDeep : AppColors.primary,
+        foregroundColor: Colors.white,
         elevation: 0,
         scrolledUnderElevation: 0,
         centerTitle: false,
         titleTextStyle: GoogleFonts.plusJakartaSans(
-          color: textPrimary,
+          color: Colors.white,
           fontSize: 21,
           fontWeight: FontWeight.w800,
           letterSpacing: -0.7,
         ),
-        iconTheme: IconThemeData(color: textPrimary, size: 23),
+        iconTheme: const IconThemeData(color: Colors.white, size: 23),
+      ),
+      // Tabs only ever sit inside the blue top bar.
+      tabBarTheme: const TabBarThemeData(
+        labelColor: Colors.white,
+        unselectedLabelColor: Colors.white70,
+        indicatorColor: Colors.white,
+        dividerColor: Colors.transparent,
       ),
       navigationBarTheme: NavigationBarThemeData(
-        backgroundColor: bg,
+        backgroundColor: isDark ? AppColors.darkSurface : Colors.white,
         surfaceTintColor: Colors.transparent,
         shadowColor: Colors.transparent,
-        // A soft tinted pill behind the active tab — the single detail that
-        // separates a designed nav bar from the Material default.
-        indicatorColor: primaryColor.withAlpha(isDark ? 46 : 26),
-        indicatorShape:
-            RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+        // The open tab is blue, with nothing behind it.
+        indicatorColor: Colors.transparent,
         height: 64,
         labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
         iconTheme: WidgetStateProperty.resolveWith((states) {
@@ -225,7 +242,7 @@ class AppTheme {
               color: textMuted, fontSize: 11, fontWeight: FontWeight.w600);
         }),
       ),
-      // ── Buttons: tall, pill-shaped, confident type ───────────────────────
+      // ── Buttons: tall, softly rounded, confident type ───────────────────────
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
           backgroundColor: primaryColor,
@@ -233,7 +250,7 @@ class AppTheme {
           minimumSize: const Size(0, 52),
           padding: const EdgeInsets.symmetric(horizontal: 24),
           shape:
-              RoundedRectangleBorder(borderRadius: BorderRadius.circular(999)),
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
           textStyle: GoogleFonts.plusJakartaSans(
               fontSize: 15, fontWeight: FontWeight.w700, letterSpacing: -0.2),
         ),
@@ -245,7 +262,7 @@ class AppTheme {
           elevation: 0,
           minimumSize: const Size(0, 52),
           shape:
-              RoundedRectangleBorder(borderRadius: BorderRadius.circular(999)),
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
           textStyle: GoogleFonts.plusJakartaSans(
               fontSize: 15, fontWeight: FontWeight.w700, letterSpacing: -0.2),
         ),
@@ -256,7 +273,7 @@ class AppTheme {
           minimumSize: const Size(0, 52),
           side: BorderSide(color: divider, width: 1.5),
           shape:
-              RoundedRectangleBorder(borderRadius: BorderRadius.circular(999)),
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
           textStyle: GoogleFonts.plusJakartaSans(
               fontSize: 15, fontWeight: FontWeight.w700, letterSpacing: -0.2),
         ),

@@ -127,6 +127,9 @@ class _CampfireScreenState extends State<CampfireScreen> {
 
     return Scaffold(
       appBar: AppBar(
+        backgroundColor: AppColors.fireDeep,
+        flexibleSpace: const DecoratedBox(
+            decoration: BoxDecoration(gradient: AppDepth.fireBar)),
         titleSpacing: 0,
         title: Row(children: [
           const Text('🔥', style: TextStyle(fontSize: 22)),
@@ -135,10 +138,10 @@ class _CampfireScreenState extends State<CampfireScreen> {
             const Text('Campfire',
                 style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
             Text('${fire.headcount} around the fire · lit by ${fire.litBy}',
-                style: const TextStyle(
+                style: TextStyle(
                     fontSize: 10.5,
                     fontWeight: FontWeight.w700,
-                    color: AppColors.coral)),
+                    color: Colors.white.withAlpha(230))),
           ]),
         ]),
       ),
