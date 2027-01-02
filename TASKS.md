@@ -59,16 +59,17 @@ if a decision is needed.
   (`S3_*` settings, see `backend/.env.example`); Cloudinary stays as fallback
 - [x] iPhone test build closed at launch: placeholder Firebase settings are
   detected and push stays off; Reach name and icon on iPhone
+- [x] Campfire photos are encrypted with the fire's key, along with who sent
+  them and "burns with the fire"
 
 ## Next, in order
 
 - [ ] Create the S3 bucket (in Venkateswara's name), set the `S3_*` values on
   Render, then send a photo and a voice note between two phones
-- [ ] Campfire photos go over Bluetooth unencrypted: use the fire's key, as
-  campfire texts do
 - [ ] Texts: someone who captures an encrypted message can send it again under
   another id, or back to its sender as if from the other person; bind the id
-  and the direction inside the encryption, as photo_cipher.dart does
+  and the direction inside the encryption, as photo_cipher.dart does.
+  Campfire texts: bind the sender the same way, as campfire photos do
 - [ ] Contacts backup: a new phone that adds a contact before the restore has
   worked replaces the full list on the server; fetch first, as
   message_backup_service.dart does

@@ -9,6 +9,7 @@ import 'package:nostr_tools/nostr_tools.dart' show KeyApi;
 import 'package:bitchat_messenger/core/database_service.dart';
 import 'package:bitchat_messenger/core/key_manager.dart';
 import 'package:bitchat_messenger/core/nip44.dart';
+import 'package:bitchat_messenger/core/photo_cipher.dart';
 import 'package:bitchat_messenger/features/chat/models/message.dart';
 import 'package:bitchat_messenger/features/chat/services/message_service.dart';
 
@@ -80,7 +81,7 @@ class BurnedFire {
 /// physically together (BLE range) and burns when they part.
 ///
 /// Everything rides the BLE mesh as `fire_*` packets with ttl 1 (no relay —
-/// the fire is a physical huddle, one hop by design). Message bodies are
+/// the fire is a physical huddle, one hop by design). Messages and photos are
 /// encrypted with a throwaway fire keypair handed to joiners over an
 /// E2E-encrypted key packet; the server is never involved at all.
 class CampfireService {
@@ -90,6 +91,7 @@ class CampfireService {
 
   final _keyApi = KeyApi();
   final _nip44 = Nip44();
+  final _photoCipher = PhotoCipher();
 
   // ── Active fire state (memory only) ──
   String? _fireId;
@@ -268,13 +270,17 @@ class CampfireService {
   /// Share a photo to the fire. Travels over BLE in chunks (slow but fully
   /// offline) and lives in everyone's MEMORY only — it burns like the rest.
   Future<bool> sendPhoto(File file, {bool burnOnly = false}) async {
-    if (!inFire) return false;
+    final fireId = _fireId, firePriv = _firePriv, firePub = _firePub;
+    final myPub = keyManager.publicKey;
+    if (fireId == null || firePriv == null || firePub == null) return false;
+    if (myPub == null) return false;
     final bytes = await file.readAsBytes();
+    if (_fireId != fireId) return false; // burned out meanwhile
     final id = keyManager.generateMessageId();
 
     _moments.add(FireMoment(
       id: id,
-      senderPubkey: keyManager.publicKey ?? '',
+      senderPubkey: myPub,
       senderName: _myName,
       body: '',
       kind: 'photo',
@@ -285,12 +291,14 @@ class CampfireService {
     _seenMomentIds.add(id);
     _roomController.add(null);
 
-    final envelope = jsonEncode({
-      'f': _fireId,
-      'n': _myName,
-      'bo': burnOnly,
-      'd': base64Encode(bytes),
-    });
+    final ct = await _photoCipher.encrypt(
+      privateKey: firePriv,
+      recipient: firePub,
+      messageId: id,
+      photo: bytes,
+      info: {'from': myPub, 'name': _myName, 'burnOnly': burnOnly},
+    );
+    final envelope = jsonEncode({'f': fireId, 'ct': ct});
     return messageService.sendBleMediaBroadcast(
         id: id, mediaType: 'fire_photo', data: envelope);
   }
@@ -317,23 +325,36 @@ class CampfireService {
       case 'fire_msg':
         await _onFireMsg(msg.senderPubkey, payload);
       case 'fire_photo':
-        _onFirePhoto(msg.senderPubkey, msg.id, payload);
+        await _onFirePhoto(msg.senderPubkey, msg.id, payload);
     }
   }
 
-  void _onFirePhoto(String from, String momentId, Map<String, dynamic> p) {
-    if (!inFire || p['f'] != _fireId) return;
+  Future<void> _onFirePhoto(
+      String from, String momentId, Map<String, dynamic> p) async {
+    final fireId = _fireId;
+    if (fireId == null || p['f'] != fireId) return;
     if (_seenMomentIds.contains(momentId)) return;
-    final b64 = p['d'] as String?;
-    if (b64 == null || b64.isEmpty) return;
-    Uint8List bytes;
+    final Uint8List bytes;
+    final String name;
+    final bool burnOnly;
     try {
-      bytes = base64Decode(b64);
+      final opened = await _photoCipher.open(
+        privateKey: _firePriv!,
+        me: _firePub!,
+        sender: _firePub!,
+        messageId: momentId,
+        data: p['ct'] as String,
+      );
+      // Nobody outside the fire can pass it on as someone else's.
+      if (opened.info['from'] != from) return;
+      bytes = Uint8List.fromList(opened.photo);
+      name = opened.info['name'] as String? ?? 'Someone';
+      burnOnly = opened.info['burnOnly'] == true;
     } catch (_) {
-      return;
+      return; // not encrypted with this fire's key, or changed on the way
     }
-    _seenMomentIds.add(momentId);
-    final name = p['n'] as String? ?? 'Someone';
+    // Decrypting takes a moment: the fire may be out, or a copy got in first.
+    if (_fireId != fireId || !_seenMomentIds.add(momentId)) return;
     _touch(from, name);
     _moments.add(FireMoment(
       id: momentId,
@@ -342,7 +363,7 @@ class CampfireService {
       body: '',
       kind: 'photo',
       photoBytes: bytes,
-      burnOnly: p['bo'] == true,
+      burnOnly: burnOnly,
       tsMs: DateTime.now().millisecondsSinceEpoch,
     ));
     _roomController.add(null);

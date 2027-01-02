@@ -18,6 +18,7 @@ class PhotoCipher {
     required String recipient,
     required String messageId,
     required List<int> photo,
+    Map<String, dynamic> info = const {},
   }) async {
     final key = await _cipher.newSecretKey();
     final box = await _cipher.encrypt(photo, secretKey: key);
@@ -30,12 +31,29 @@ class PhotoCipher {
           'id': messageId,
           'to': recipient,
           'key': base64Encode(await key.extractBytes()),
+          if (info.isNotEmpty) 'info': info,
         }));
     return '$envelope.${base64Encode(box.concatenation())}';
   }
 
   /// Throws if [sender] didn't encrypt exactly this, for [me] and [messageId].
   Future<List<int>> decrypt({
+    required String privateKey,
+    required String me,
+    required String sender,
+    required String messageId,
+    required String data,
+  }) async =>
+      (await open(
+              privateKey: privateKey,
+              me: me,
+              sender: sender,
+              messageId: messageId,
+              data: data))
+          .photo;
+
+  /// Like [decrypt], with the `info` that was encrypted along with the photo.
+  Future<({List<int> photo, Map<String, dynamic> info})> open({
     required String privateKey,
     required String me,
     required String sender,
@@ -49,11 +67,15 @@ class PhotoCipher {
     if (envelope['id'] != messageId || envelope['to'] != me) {
       throw const FormatException('Meant for another message');
     }
-    return _cipher.decrypt(
+    final photo = await _cipher.decrypt(
       SecretBox.fromConcatenation(base64Decode(parts[1]),
           nonceLength: _cipher.nonceLength,
           macLength: _cipher.macAlgorithm.macLength),
       secretKey: SecretKey(base64Decode(envelope['key'] as String)),
+    );
+    return (
+      photo: photo,
+      info: (envelope['info'] as Map?)?.cast<String, dynamic>() ?? const {},
     );
   }
 }
