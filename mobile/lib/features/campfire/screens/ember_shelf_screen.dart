@@ -1,6 +1,5 @@
-import 'dart:io';
-
 import 'package:flutter/material.dart';
+import 'package:bitchat_messenger/core/app_files.dart';
 import 'package:bitchat_messenger/core/database_service.dart';
 import 'package:bitchat_messenger/core/theme.dart';
 
@@ -112,7 +111,7 @@ class _EmberShelfScreenState extends State<EmberShelfScreen> {
                           ? ClipRRect(
                               borderRadius: BorderRadius.circular(8),
                               child: Image.file(
-                                File((e['body'] as String).substring(4)),
+                                AppFiles.resolve((e['body'] as String).substring(4)),
                                 width: double.infinity,
                                 fit: BoxFit.cover,
                                 errorBuilder: (_, __, ___) => const Center(

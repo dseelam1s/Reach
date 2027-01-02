@@ -71,6 +71,8 @@ if a decision is needed.
   in the permanent notification, chats included in Google's phone backup
 - [x] The server hands the call relay (TURN) login to signed-in phones; the one
   in the app's source is only used until the server has its own
+- [x] Saved photos, recordings and contact pictures are found again after an
+  iPhone app update moves the app's folder
 
 ## Next, in order
 
@@ -86,8 +88,6 @@ if a decision is needed.
   the relay provider, set `TURN_URLS`, `TURN_USERNAME` and `TURN_CREDENTIAL` on
   Render (see `backend/.env.example`), then delete `builtInIceServers` from
   `call_service.dart` and switch the old login off at the provider
-- [ ] iPhone: unsent and Bluetooth photos are saved with their full path,
-  which changes when the app is updated; save only the file name
 - [ ] Decide: if Android can't read the account key once, the storage library
   deletes it (`resetOnError`), and with no backup the account is lost. Keeping
   it means showing an error and letting the person retry

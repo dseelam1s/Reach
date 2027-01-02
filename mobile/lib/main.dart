@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:bitchat_messenger/core/account_wipe.dart';
+import 'package:bitchat_messenger/core/app_files.dart';
 import 'package:bitchat_messenger/core/key_manager.dart';
 import 'package:bitchat_messenger/core/message_notifier.dart';
 import 'package:bitchat_messenger/core/push_config.dart';
@@ -429,6 +430,8 @@ class _AppInitializerState extends State<AppInitializer>
         await AccountWipe.run(DatabaseService());
         await themeNotifier.load();
       }
+
+      await AppFiles.folder(); // before anything opens a saved photo
 
       final keyManager = KeyManager();
       _pendingKeyManager = keyManager;

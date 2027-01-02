@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:bitchat_messenger/core/app_files.dart';
 
 class Contact {
   final String pubkey;
@@ -75,7 +76,10 @@ class Contact {
       'lastSeen': lastSeen,
       'isNameCustomized': isNameCustomized ? 1 : 0,
       'profilePictureUrl': profilePictureUrl,
-      'profilePictureLocalPath': profilePictureLocalPath,
+      'profilePictureLocalPath': switch (profilePictureLocalPath) {
+        final path? => AppFiles.toStored(path),
+        null => null,
+      },
       'isPending': isPending ? 1 : 0,
       'savedShortId': savedShortId,
     };
@@ -89,7 +93,10 @@ class Contact {
       lastSeen: map['lastSeen'] as int?,
       isNameCustomized: map['isNameCustomized'] == 1,
       profilePictureUrl: map['profilePictureUrl'] as String?,
-      profilePictureLocalPath: map['profilePictureLocalPath'] as String?,
+      profilePictureLocalPath: switch (map['profilePictureLocalPath']) {
+        final String saved => AppFiles.resolve(saved).path,
+        _ => null,
+      },
       isPending: map['isPending'] == 1,
       savedShortId: map['savedShortId'] as String?,
     );

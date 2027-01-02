@@ -4,11 +4,11 @@ import 'dart:io';
 
 import 'package:cryptography/cryptography.dart' show Sha256;
 import 'package:flutter/foundation.dart' show debugPrint, visibleForTesting;
-import 'package:path_provider/path_provider.dart';
 
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:bitchat_messenger/core/bounded_set.dart';
+import 'package:bitchat_messenger/core/app_files.dart';
 import 'package:bitchat_messenger/core/constants.dart';
 import 'package:bitchat_messenger/core/key_manager.dart';
 import 'package:bitchat_messenger/core/media_store.dart';
@@ -603,8 +603,8 @@ class MessageService {
 
     // Copy to stable path immediately — ImagePicker temp cache may be cleared
     // before connectivity returns if the message stays pending offline.
-    final dir = await getApplicationDocumentsDirectory();
-    final stablePath = '${dir.path}/img_out_$messageId.jpg';
+    final folder = await AppFiles.folder();
+    final stablePath = '$folder/img_out_$messageId.jpg';
     await imageFile.copy(stablePath);
     final stableFile = File(stablePath);
 
@@ -612,7 +612,7 @@ class MessageService {
       id: messageId,
       senderPubkey: _keyManager.publicKey!,
       receiverPubkey: receiverPubkey,
-      content: 'local:$stablePath',
+      content: AppFiles.localContent(stablePath),
       type: 'image',
       timestamp: timestamp,
       senderName: _keyManager.username,
@@ -719,11 +719,11 @@ class MessageService {
 
       // Copy image to app documents directory so the bubble keeps showing
       // if ImagePicker's temp cache is cleared before the user reopens the chat.
-      final dir = await getApplicationDocumentsDirectory();
-      final stablePath = '${dir.path}/img_out_$messageId.jpg';
+      final folder = await AppFiles.folder();
+      final stablePath = '$folder/img_out_$messageId.jpg';
       await imageFile.copy(stablePath);
-      await _dbService.updateMessageContent(messageId, 'local:$stablePath');
-      _messageController.add(optimistic.copyWith(content: 'local:$stablePath'));
+      await _dbService.updateMessageContent(messageId, AppFiles.localContent(stablePath));
+      _messageController.add(optimistic.copyWith(content: AppFiles.localContent(stablePath)));
 
       final encrypted = await _photoCipher.encrypt(
         privateKey: _keyManager.privateKey!,
@@ -822,15 +822,15 @@ class MessageService {
     final messageId = _keyManager.generateMessageId();
     final timestamp = DateTime.now().millisecondsSinceEpoch ~/ 1000;
 
-    final dir = await getApplicationDocumentsDirectory();
-    final stablePath = '${dir.path}/voice_out_$messageId.m4a';
+    final folder = await AppFiles.folder();
+    final stablePath = '$folder/voice_out_$messageId.m4a';
     await audioFile.copy(stablePath);
 
     final optimistic = Message(
       id: messageId,
       senderPubkey: _keyManager.publicKey!,
       receiverPubkey: receiverPubkey,
-      content: 'local:$stablePath',
+      content: AppFiles.localContent(stablePath),
       type: 'voice_note',
       timestamp: timestamp,
       senderName: _keyManager.username,
@@ -859,7 +859,7 @@ class MessageService {
     try {
       if (_isLocalMedia(current)) {
         final url = await MediaStore().upload(
-            File(current.content.substring('local:'.length)));
+            AppFiles.fromContent(current.content));
         await _dbService.updateMessageContent(current.id, url);
         current = current.copyWith(content: url);
         _messageController.add(current);
@@ -1450,13 +1450,13 @@ class MessageService {
     }
 
     try {
-      final dir = await getApplicationDocumentsDirectory();
+      final folder = await AppFiles.folder();
       // The id comes from the other phone: keep it from naming another folder.
       final name = message.id.replaceAll(RegExp(r'[^\w-]'), '_');
-      final path = '${dir.path}/img_ble_$name.jpg';
+      final path = '$folder/img_ble_$name.jpg';
       await File(path).writeAsBytes(bytes, flush: true);
 
-      final stored = message.copyWith(content: 'local:$path', meshEncrypted: false);
+      final stored = message.copyWith(content: AppFiles.localContent(path), meshEncrypted: false);
       await _dbService.insertMessage(stored);
       _messageController.add(stored);
       _announceMeshMessage(stored);
@@ -1537,7 +1537,7 @@ class MessageService {
   Future<String?> _fingerprint(Message message) async {
     final List<int> data;
     if (_isLocalMedia(message)) {
-      final file = File(message.content.substring('local:'.length));
+      final file = AppFiles.fromContent(message.content);
       if (!await file.exists()) return null;
       data = await file.readAsBytes();
     } else {
@@ -1694,7 +1694,7 @@ class MessageService {
       bool sent = false;
       if (message.type == 'voice_note') {
         if (_isLocalMedia(message) &&
-            !await File(message.content.substring('local:'.length)).exists()) {
+            !await AppFiles.fromContent(message.content).exists()) {
           await _setStatus(message, 'failed');
           return;
         }
@@ -1750,7 +1750,7 @@ class MessageService {
 
   static bool _isLocalMedia(Message message) =>
       (message.type == 'image' || message.type == 'voice_note') &&
-      message.content.startsWith('local:');
+      AppFiles.isLocal(message.content);
 
   /// The stored row → what the peer expects inside the encrypted payload.
   /// Reply metadata and voice duration live in columns locally, so every
@@ -1795,8 +1795,7 @@ class MessageService {
   }
 
   Future<void> _retryPendingImage(Message message) async {
-    final localPath = message.content.substring('local:'.length);
-    final file = File(localPath);
+    final file = AppFiles.fromContent(message.content);
 
     if (!await file.exists()) {
       await _dbService.updateMessageStatus(message.id, 'failed');

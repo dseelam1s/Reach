@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:sqflite/sqflite.dart';
 import 'package:path/path.dart';
+import 'package:bitchat_messenger/core/app_files.dart';
 import 'package:bitchat_messenger/features/calls/models/call_log.dart';
 import 'package:bitchat_messenger/features/chat/models/message.dart';
 import 'package:bitchat_messenger/features/contacts/models/contact.dart';
@@ -726,7 +727,7 @@ class DatabaseService {
 
   Future<void> updateContactLocalProfilePicture(String pubkey, String localPath) async {
     final db = await database;
-    await db.update('contacts', {'profilePictureLocalPath': localPath},
+    await db.update('contacts', {'profilePictureLocalPath': AppFiles.toStored(localPath)},
         where: 'pubkey = ?', whereArgs: [pubkey]);
   }
 

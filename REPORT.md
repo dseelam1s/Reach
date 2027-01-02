@@ -25,3 +25,10 @@ real phone unless it says so.
   would break calls between different networks. It is public in the code, so a
   new one still has to be made: see `TASKS.md`.
 - Tests: 195 app, 59 backend, all pass; analyze 0 errors.
+
+## Photos survive an iPhone app update
+
+- An update moves the app's folder, so unsent photos, recordings, Bluetooth
+  photos, embers and contact pictures saved with a full path went missing. Only
+  the name is saved now. Files saved the old way are found too.
+- Tests: `app_files_test.dart` moves the folder and opens everything again.

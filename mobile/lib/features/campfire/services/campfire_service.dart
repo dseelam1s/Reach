@@ -4,8 +4,8 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
-import 'package:path_provider/path_provider.dart';
 import 'package:nostr_tools/nostr_tools.dart' show KeyApi;
+import 'package:bitchat_messenger/core/app_files.dart';
 import 'package:bitchat_messenger/core/database_service.dart';
 import 'package:bitchat_messenger/core/key_manager.dart';
 import 'package:bitchat_messenger/core/nip44.dart';
@@ -592,10 +592,10 @@ class CampfireService {
   Future<void> keepEmber(BurnedFire fire, FireMoment m) async {
     var body = m.body;
     if (m.kind == 'photo' && m.photoBytes != null) {
-      final dir = await getApplicationDocumentsDirectory();
-      final path = '${dir.path}/ember_${m.id}.jpg';
+      final folder = await AppFiles.folder();
+      final path = '$folder/ember_${m.id}.jpg';
       await File(path).writeAsBytes(m.photoBytes!, flush: true);
-      body = 'img:$path';
+      body = 'img:${AppFiles.toStored(path)}';
     }
     await dbService.insertEmber({
       'id': m.id,

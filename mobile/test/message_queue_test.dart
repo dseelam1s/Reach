@@ -12,6 +12,7 @@ import 'package:nostr_tools/nostr_tools.dart' show KeyApi;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
+import 'package:bitchat_messenger/core/app_files.dart';
 import 'package:bitchat_messenger/core/database_service.dart';
 import 'package:bitchat_messenger/core/key_manager.dart';
 import 'package:bitchat_messenger/core/message_cipher.dart';
@@ -1107,8 +1108,8 @@ void main() {
 
       await photo('../real', await sealed('../real', peerKey));
       final path = (await db.getMessage('../real'))!.content;
-      expect(path, 'local:${tmp.path}/img_ble____real.jpg');
-      expect(await File(path.substring(6)).readAsBytes(), [4, 5, 6]);
+      expect(path, 'local:img_ble____real.jpg');
+      expect(await AppFiles.fromContent(path).readAsBytes(), [4, 5, 6]);
       expect(mesh.sent.single.type, 'mesh_receipt');
     });
   });

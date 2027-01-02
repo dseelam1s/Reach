@@ -267,7 +267,8 @@ void main() {
       final file = await picked();
       await groups.sendGroupImage('g1', file);
       await file.delete(); // the system clears temporary files
-      expect((await only()).content, startsWith('local:'));
+      final waiting = await only();
+      expect(waiting.content, 'local:group_out_${waiting.id}.jpg');
       expect(uploads, 0);
 
       socket.isConnected = true;

@@ -5,8 +5,8 @@ import 'dart:io';
 import 'package:flutter/foundation.dart' show debugPrint, visibleForTesting;
 
 import 'package:nostr_tools/nostr_tools.dart' show KeyApi;
-import 'package:path_provider/path_provider.dart';
 
+import 'package:bitchat_messenger/core/app_files.dart';
 import 'package:bitchat_messenger/core/database_service.dart';
 import 'package:bitchat_messenger/core/key_manager.dart';
 import 'package:bitchat_messenger/core/media_store.dart';
@@ -161,9 +161,10 @@ class GroupService {
     final id = _keyManager.generateMessageId();
     if (file != null) {
       // The picker and recorder only leave a temporary file.
-      final dir = await getApplicationDocumentsDirectory();
+      final folder = await AppFiles.folder();
       final ext = type == 'image' ? 'jpg' : 'm4a';
-      content = 'local:${(await file.copy('${dir.path}/group_out_$id.$ext')).path}';
+      final copy = await file.copy('$folder/group_out_$id.$ext');
+      content = AppFiles.localContent(copy.path);
     }
     await _db.insertMessage(Message(
       id: id,
@@ -260,7 +261,7 @@ class GroupService {
         return true;
       }
 
-      if (message.type != 'text' && message.content.startsWith('local:')) {
+      if (message.type != 'text' && AppFiles.isLocal(message.content)) {
         final url = await _upload(message);
         if (url == null) return true;
         await _db.updateMessageContent(id, url);
@@ -298,7 +299,7 @@ class GroupService {
 
   /// Uploads a message's photo or recording. Null if that didn't work.
   Future<String?> _upload(Message message) async {
-    final file = File(message.content.substring('local:'.length));
+    final file = AppFiles.fromContent(message.content);
     if (!await file.exists()) {
       await _setStatus(message, 'failed');
       return null;

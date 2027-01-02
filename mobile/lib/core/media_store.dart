@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 
+import 'package:bitchat_messenger/core/app_files.dart';
 import 'package:bitchat_messenger/core/server_service.dart';
 
 /// Photos and voice notes that travel through the server.
@@ -46,8 +47,8 @@ class MediaStore {
   /// The decrypted file behind a message's content: `local:<path>` or an
   /// address from [upload]. Throws if it can't be downloaded or was changed.
   Future<File> open(String source) {
-    if (source.startsWith('local:')) {
-      return Future.value(File(source.substring('local:'.length)));
+    if (AppFiles.isLocal(source)) {
+      return Future.value(AppFiles.fromContent(source));
     }
     return _opening[source] ??= _open(source).whenComplete(() {
       // Not `=>`: that would return this future, and wait for it, forever.
