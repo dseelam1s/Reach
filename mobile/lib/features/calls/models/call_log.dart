@@ -3,7 +3,7 @@ class CallLog {
   final String remotePubkey;
   final String? remoteName;
   final String direction; // 'incoming' | 'outgoing'
-  final String status;    // 'answered' | 'missed' | 'declined' | 'no_answer'
+  final String status;    // 'answered' | 'missed' | 'declined' | 'no_answer' | 'failed'
   final int startedAt;    // unix timestamp (seconds)
   final int duration;     // seconds (0 if not answered)
 

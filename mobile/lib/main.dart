@@ -534,7 +534,7 @@ class _AppInitializerState extends State<AppInitializer>
             senderName: contact?.name);
       };
       messageService.onChatRead = _messageNotifier.chatRead;
-      callService.fetchIceServers = ServerService().getIceServers;
+      callService.fetchRelay = ServerService().getCallRelay;
       callService.isBlocked = messageService.peerSettings.isBlocked;
       callService.ensureMediaAccess = ({required bool video}) async {
         final context = navigatorKey.currentContext;
@@ -573,7 +573,7 @@ class _AppInitializerState extends State<AppInitializer>
       // After every (re)connect, pull whatever the server stored while the
       // socket was down — a silently-dead socket can miss live fan-outs.
       signalingService.onConnected = () {
-        callService.refreshIceServers();
+        callService.refreshRelay();
         callService.serverBack();
         messageService.fetchMissedServerMessages();
         messageService.retryPendingMessages();

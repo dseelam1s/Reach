@@ -93,6 +93,7 @@ class _InCallScreenState extends State<InCallScreen> {
   }
 
   String _status(CallSession call) => switch (call.state) {
+        CallState.connected when call.connectedAt == null => 'Connecting…',
         _ when call.reconnecting => 'Reconnecting…',
         CallState.connected => '${callTime(_elapsed)} · Internet',
         _ when call.direction == CallDirection.outgoing => 'Calling…',
@@ -111,7 +112,7 @@ class _InCallScreenState extends State<InCallScreen> {
     return CallPage(
       call: call,
       status: _status(call),
-      note: call.state != CallState.connected
+      note: call.state != CallState.connected || call.connectedAt == null
           ? null
           : call.reconnecting
               ? 'The internet dropped. Stay on the call, Reach is trying to '

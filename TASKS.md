@@ -94,16 +94,20 @@ if a decision is needed.
 - [x] Profile: the clock and battery are readable; Radar's subtitle fits
 - [x] A dropped call gets a fair chance to come back: up to 45 seconds, each try
   has time to finish, and the phone that was away asks for a new one at once
+- [x] No call relay (TURN) login in the app any more: the server hands signed-in
+  phones one that expires. Without it calls use STUN only. An answered call
+  says "Connecting…" until the phones reach each other, and says so if not
 - [x] Nearby phones show the person's name, not only the number, also without
   internet; a failed nearby connection is no longer an unhandled error
 - [x] New chat also finds people who aren't a contact yet, by name or ID
 
 ## Next, in order
 
-- [ ] **Waiting for account owner** — call relay (TURN): create a new login at
-  the relay provider, set `TURN_URLS`, `TURN_USERNAME` and `TURN_CREDENTIAL` on
-  Render (see `backend/.env.example`), then delete `builtInIceServers` from
-  `call_service.dart` and switch the old login off at the provider
+- [ ] **Waiting for account owner** — call relay (TURN), last steps: on Render set
+  `TURN_DOMAIN` and make sure `TURN_API_KEY` is the account's **Secret key**
+  (`backend/.env.example` says where both are), deploy, check `calls/ice/`, then
+  a real call between two networks. Switch the old login off at the provider:
+  it is still in the git history and in older builds
 - [ ] **Waiting for a Mac or a test build** — iPhone: move AppDelegate to
   Apple's scene lifecycle; apps built with Xcode 27 may not launch without it.
   It changes how the app starts, so it can't be done blind. Plan: create and

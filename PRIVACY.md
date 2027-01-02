@@ -46,7 +46,8 @@ don't, and the permissions the app uses.
 ## Calls
 Voice/video calls are peer-to-peer (WebRTC) and encrypted. When a direct
 connection isn't possible, encrypted call traffic is relayed through a TURN
-server (Metered) that cannot decrypt it.
+server (Metered) that cannot decrypt it. To connect directly, your phone asks
+a STUN server (Metered or Cloudflare) for its own internet address.
 
 ## Visibility
 The "Visible to others" switch controls whether people can find you by

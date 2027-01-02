@@ -104,7 +104,10 @@ class _Phone {
   _Phone() {
     calls = CallService(nostrService: NostrService(), signalingService: socket)
       ..setMyKeys(publicKey: key, privateKey: _private)
-      ..newConnection = ((_) async => connection = _Connection())
+      ..newConnection = ((config) async {
+        servers = config['iceServers'] as List;
+        return connection = _Connection();
+      })
       ..getMedia = ((_) async => _Stream())
       ..onCallLogged = logs.add
       ..callStateStream.listen((s) => seen = s);
@@ -115,6 +118,7 @@ class _Phone {
   late final CallService calls;
   final logs = <CallLog>[];
   late _Connection connection;
+  List? servers; // what the call was set up with
   CallSession? seen;
 }
 
@@ -303,6 +307,86 @@ void main() {
       time.elapse(const Duration(minutes: 1));
       expect(asha.connection.offers, hasLength(offers));
       expect(asha.logs, hasLength(1));
+    });
+  });
+
+  group('the call relay', () {
+    const relay = [
+      {'urls': 'turn:t.test:443', 'username': 'u', 'credential': 'c'}
+    ];
+
+    /// Starts a call from Asha to Ravi; the server answers after [wait].
+    void calling(Duration wait, CallRelay? Function() answer,
+            void Function(FakeAsync time) body) =>
+        fakeAsync((time) {
+          asha = _Phone();
+          ravi = _Phone();
+          asha.socket.other = ravi.calls;
+          ravi.socket.other = asha.calls;
+          for (final phone in [asha, ravi]) {
+            phone.calls.fetchRelay = () => Future.delayed(wait, answer);
+          }
+          asha.calls.startCall(ravi.key);
+          body(time);
+          time.elapse(const Duration(minutes: 3));
+        });
+
+    test('both phones get it before the call is set up', () {
+      calling(const Duration(seconds: 1),
+          () => CallRelay(relay, const Duration(hours: 24)), (time) {
+        time.elapse(const Duration(milliseconds: 900));
+        expect(asha.servers, isNull);
+        expect(asha.seen!.state, CallState.calling); // the screen is there
+        time.elapse(const Duration(seconds: 2));
+        expect(asha.servers, relay);
+        expect(ravi.servers, relay);
+      });
+    });
+
+    test('a server that fails or is slow does not stop the call', () {
+      for (final wait in [Duration.zero, const Duration(seconds: 30)]) {
+        calling(wait, () => null, (time) {
+          time.elapse(const Duration(seconds: 10));
+          expect(asha.servers, CallService.stunOnly);
+          expect(ravi.servers, CallService.stunOnly);
+          expect(ravi.seen!.state, CallState.ringing);
+        });
+      }
+    });
+
+    test('hanging up while waiting for it sets nothing up', () {
+      calling(const Duration(seconds: 2), () => null, (time) {
+        time.elapse(const Duration(seconds: 1));
+        asha.calls.endCall();
+        time.elapse(const Duration(seconds: 5));
+        expect(asha.servers, isNull);
+        expect(asha.socket.sent, isNot(contains('call_offer')));
+      });
+    });
+  });
+
+  test('an answered call that never connects says so and ends', () {
+    fakeAsync((time) {
+      asha = _Phone();
+      ravi = _Phone();
+      asha.socket.other = ravi.calls;
+      ravi.socket.other = asha.calls;
+      asha.calls.startCall(ravi.key);
+      time.elapse(const Duration(seconds: 1));
+      ravi.calls.acceptCall();
+      time.elapse(const Duration(seconds: 20));
+      asha.connection
+          .onConnectionState!(RTCPeerConnectionState.RTCPeerConnectionStateFailed);
+      time.elapse(const Duration(seconds: 20));
+      // No running clock: nobody can hear anything.
+      expect(asha.calls.currentCall!.connectedAt, isNull);
+      time.elapse(const Duration(seconds: 5));
+      expect(asha.seen!.endReason, 'not_connected');
+      expect(asha.logs.single.status, 'failed');
+      expect(asha.logs.single.duration, 0);
+      time.elapse(const Duration(seconds: 2));
+      expect(ravi.calls.currentCall, isNull);
+      time.elapse(const Duration(minutes: 2));
     });
   });
 

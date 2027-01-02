@@ -7,6 +7,8 @@ import 'package:http/http.dart' as http;
 import 'package:http_parser/http_parser.dart';
 import 'package:nostr_tools/nostr_tools.dart';
 
+import 'package:bitchat_messenger/features/calls/services/call_service.dart'
+    show CallRelay;
 import 'package:bitchat_messenger/core/constants.dart';
 import 'package:bitchat_messenger/core/secure_store.dart';
 
@@ -408,10 +410,13 @@ class ServerService {
 
   /// The call relay, in the form WebRTC expects. Empty if the server has none,
   /// null if it can't be asked.
-  Future<List<Map<String, dynamic>>?> getIceServers() async {
+  Future<CallRelay?> getCallRelay() async {
     if (await getAccessToken() == null) return null;
-    final servers = (await _get('calls/ice/', authenticated: true))?['ice_servers'];
-    return servers is List ? servers.cast<Map<String, dynamic>>() : null;
+    final got = await _get('calls/ice/', authenticated: true);
+    final servers = got?['ice_servers'], seconds = got?['expires_in'];
+    if (servers is! List || seconds is! int) return null;
+    return CallRelay(
+        servers.cast<Map<String, dynamic>>(), Duration(seconds: seconds));
   }
 
   // ── Push Tokens ──────────────────────────────────────────────────────────

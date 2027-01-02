@@ -1,3 +1,4 @@
+import logging
 from datetime import timedelta
 from pathlib import Path
 from decouple import Csv, config
@@ -201,11 +202,21 @@ if CLOUDINARY_CLOUD_NAME:
     )
 
 # ── Call relay (TURN) ─────────────────────────────────────────────────────────
-# Carries calls between phones that can't reach each other directly. Handed to
-# signed-in phones only, see apps/calls/views.py.
-TURN_URLS = config('TURN_URLS', default='', cast=Csv())
-TURN_USERNAME = config('TURN_USERNAME', default='')
-TURN_CREDENTIAL = config('TURN_CREDENTIAL', default='')
+# Carries calls between phones that can't reach each other directly. Signed-in
+# phones get a login that expires, see apps/calls/relay.py.
+TURN_DOMAIN = _pasted('TURN_DOMAIN')
+TURN_API_KEY = _pasted('TURN_API_KEY')
+# The only relay in Metered's free plan.
+TURN_URLS = config('TURN_URLS', cast=Csv(), default=(
+    'turn:standard.relay.metered.ca:80,'
+    'turn:standard.relay.metered.ca:80?transport=tcp,'
+    'turn:standard.relay.metered.ca:443,'
+    'turns:standard.relay.metered.ca:443?transport=tcp'))
+# Tell a phone its own address. Two companies, in case one is down.
+STUN_URLS = config('STUN_URLS', cast=Csv(), default=(
+    'stun:stun.relay.metered.ca:80,stun:stun.cloudflare.com:3478'))
+# It logs every address it calls, and the key is part of Metered's.
+logging.getLogger('httpx').setLevel(logging.WARNING)
 
 # ── Error tracking (Sentry) ───────────────────────────────────────────────────
 # Set SENTRY_DSN in Render environment variables.
@@ -215,10 +226,13 @@ SENTRY_DSN = config('SENTRY_DSN', default='')
 if SENTRY_DSN:
     import sentry_sdk
     from sentry_sdk.integrations.django import DjangoIntegration
+    from sentry_sdk.integrations.httpx import HttpxIntegration
 
     sentry_sdk.init(
         dsn=SENTRY_DSN,
         integrations=[DjangoIntegration()],
+        # Would report the addresses we call, with the call relay's key.
+        disabled_integrations=[HttpxIntegration()],
         traces_sample_rate=0.1,   # capture 10% of requests for performance data
         send_default_pii=False,   # never send user PII — privacy-first app
         environment='production' if not DEBUG else 'development',

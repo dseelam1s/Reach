@@ -77,6 +77,12 @@ void main() {
     expect(find.text('Calling…'), findsOneWidget);
     expect(find.text('Video'), findsNothing); // can't be added to a call
 
+    call.state = CallState.connected; // answered, no sound yet
+    calls.changes.add(call);
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('Connecting…'), findsOneWidget);
+
     call
       ..state = CallState.connected
       ..connectedAt = DateTime.now().subtract(const Duration(seconds: 272));

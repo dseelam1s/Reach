@@ -335,3 +335,15 @@ class UserReport(models.Model):
 
     def __str__(self):
         return f'{self.reason}: {self.reported_pubkey[:8]}'
+
+
+class CallRelayLogin(models.Model):
+    """A temporary login for the call relay, see apps/calls/relay.py. Kept here
+    so that a restart of the server doesn't need a new one."""
+    username   = models.CharField(max_length=255)
+    credential = models.CharField(max_length=255)
+    expires_at = models.DateTimeField(db_index=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return f'until {self.expires_at:%Y-%m-%d %H:%M}'

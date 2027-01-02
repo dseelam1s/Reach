@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:clock/clock.dart';
 import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:uuid/uuid.dart';
@@ -12,6 +13,16 @@ import 'package:bitchat_messenger/core/signaling_service.dart';
 
 enum CallState { idle, calling, ringing, connected, ended }
 enum CallDirection { outgoing, incoming }
+
+/// The servers for a call, with a login that works until [_expires].
+class CallRelay {
+  CallRelay(this.servers, Duration lifetime)
+      : _expires = clock.now().add(lifetime);
+  final List<Map<String, dynamic>> servers;
+  final DateTime _expires;
+
+  bool lasts(Duration time) => clock.now().add(time).isBefore(_expires);
+}
 
 class CallSession {
   final String callId;
@@ -27,6 +38,9 @@ class CallSession {
   /// Once it has ended: 'declined', 'busy', 'no_answer', 'connection_failed'…
   String? endReason;
   final DateTime startedAt;
+
+  /// When the two phones reached each other, not when it was answered: until
+  /// then nobody hears anything.
   DateTime? connectedAt;
 
   CallSession({
@@ -99,50 +113,44 @@ class CallService {
   // Rate limiting: track last call offer time per remote pubkey
   final Map<String, DateTime> _lastCallOfferTime = {};
 
-  /// Used while the server has no relay of its own to hand out. Anyone can read
-  /// this login here: delete these entries once TURN_* is set on the server.
-  static const builtInIceServers = <Map<String, dynamic>>[
+  /// Enough when the phones can reach each other directly. The relay for when
+  /// they can't needs a login, which only the server hands out.
+  static const stunOnly = <Map<String, dynamic>>[
     {'urls': 'stun:stun.relay.metered.ca:80'},
-    {
-      'urls': 'turn:global.relay.metered.ca:80',
-      'username': 'abba3756ad83d146ebd152ee',
-      'credential': '5PpHze1hi+3cioWg',
-    },
-    {
-      'urls': 'turn:global.relay.metered.ca:80?transport=tcp',
-      'username': 'abba3756ad83d146ebd152ee',
-      'credential': '5PpHze1hi+3cioWg',
-    },
-    {
-      'urls': 'turn:global.relay.metered.ca:443',
-      'username': 'abba3756ad83d146ebd152ee',
-      'credential': '5PpHze1hi+3cioWg',
-    },
-    {
-      'urls': 'turns:global.relay.metered.ca:443?transport=tcp',
-      'username': 'abba3756ad83d146ebd152ee',
-      'credential': '5PpHze1hi+3cioWg',
-    },
+    {'urls': 'stun:stun.cloudflare.com:3478'},
   ];
 
-  /// Asks the server for the call relay. Wired in main.dart.
-  Future<List<Map<String, dynamic>>?> Function()? fetchIceServers;
-  List<Map<String, dynamic>> _iceServers = builtInIceServers;
-  DateTime? _iceServersAt;
+  /// Asks the server for the call relay and its temporary login. Wired in
+  /// main.dart.
+  Future<CallRelay?> Function()? fetchRelay;
+  CallRelay? _relay;
+  Future<void>? _asking;
 
-  /// What the next call will use.
-  List<Map<String, dynamic>> get iceServers => _iceServers;
+  /// A login that expires cuts off the call using it: get a new one in time.
+  static const _renewBefore = Duration(hours: 1);
 
-  /// Called after sign-in, so a call doesn't have to wait for it. Without an
-  /// answer the previous relay stays in use.
-  Future<void> refreshIceServers() async {
-    final at = _iceServersAt;
-    if (at != null && DateTime.now().difference(at).inHours < 1) return;
+  /// How long a call waits for the relay before it tries without.
+  static const _relayWait = Duration(seconds: 4);
+
+  /// What a call started now uses.
+  List<Map<String, dynamic>> get iceServers =>
+      _relay?.lasts(Duration.zero) == true ? _relay!.servers : stunOnly;
+
+  /// Called after sign-in, so that a call rarely has to wait for it, and before
+  /// each call. Does nothing while the login is good for long enough.
+  Future<void> refreshRelay() {
+    if (_relay?.lasts(_renewBefore) == true) return Future.value();
+    return _asking ??= _askForRelay().whenComplete(() => _asking = null);
+  }
+
+  Future<void> _askForRelay() async {
     try {
-      final servers = await fetchIceServers?.call();
-      if (servers == null) return;
-      _iceServersAt = DateTime.now();
-      _iceServers = servers.isEmpty ? builtInIceServers : servers;
+      final relay = await fetchRelay?.call();
+      if (relay != null) {
+        _relay = relay;
+      } else {
+        debugPrint('[CALL] the server has no relay');
+      }
     } catch (e) {
       debugPrint('[CALL] no relay from the server: $e');
     }
@@ -298,6 +306,7 @@ class CallService {
     _notifyState();
 
     await _setupPeerConnection();
+    if (_peerConnection == null) return null; // hung up meanwhile
     try {
       await _startLocalStream(isVideo: isVideo);
     } catch (e) {
@@ -382,6 +391,7 @@ class CallService {
     _notifyState();
 
     await _setupPeerConnection();
+    if (_peerConnection == null) return; // they hung up meanwhile
     try {
       await _startLocalStream(isVideo: isVideo);
     } catch (e) {
@@ -446,7 +456,7 @@ class CallService {
       debugPrint('[CALL] answer created');
 
       call.state = CallState.connected;
-      call.connectedAt = DateTime.now();
+      _waitForConnection(call);
       _notifyState();
 
       // The answer must survive a cold start (accepted from the killed-app
@@ -589,7 +599,7 @@ class CallService {
     }
 
     call.state = CallState.connected;
-    call.connectedAt = DateTime.now();
+    _waitForConnection(call);
     _notifyState();
   }
 
@@ -622,8 +632,12 @@ class CallService {
   }
 
   Future<void> handleCallEnded(String callId) async {
-    if (_currentCall?.callId == callId) {
-      await _endCallLocally(reason: 'remote_ended');
+    final call = _currentCall;
+    if (call?.callId == callId) {
+      // The phone that answered first also gives up first.
+      final never =
+          call!.state == CallState.connected && call.connectedAt == null;
+      await _endCallLocally(reason: never ? 'not_connected' : 'remote_ended');
     }
   }
 
@@ -673,8 +687,12 @@ class CallService {
 
   Future<void> _setupPeerConnection() async {
     _sentLocalCandidates.clear();
-    unawaited(refreshIceServers()); // for the next call, if it is due
-    final pc = await newConnection({'iceServers': _iceServers});
+    final started = _currentCall;
+    await refreshRelay().timeout(_relayWait, onTimeout: () {});
+    if (!identical(_currentCall, started) || started?.state == CallState.ended) {
+      return; // hung up meanwhile
+    }
+    final pc = await newConnection({'iceServers': iceServers});
     _peerConnection = pc;
 
     pc.onIceCandidate = (candidate) async {
@@ -732,16 +750,27 @@ class CallService {
     if (call.state != CallState.connected || call.reconnecting) return;
     call.reconnecting = true;
     _notifyState();
-    _giveUpTimer = Timer(reconnectFor, () async {
-      await _sendSignal(call.remotePubkey,
-          {'__type': 'call_ended', 'callId': call.callId});
-      await _endCallLocally(reason: 'connection_failed');
-    });
+    if (call.connectedAt != null) _giveUpLater(call);
     // Short drops heal by themselves. After a change of network they can't:
     // the two phones have to tell each other their new addresses. Only the
     // caller starts that, so that they don't both do it at once.
     if (call.direction != CallDirection.outgoing) return;
     _restartTimer = Timer(const Duration(seconds: 2), () => _tryRestart(call));
+  }
+
+  /// It was answered, but the phones may not find a way to each other.
+  void _waitForConnection(CallSession call) {
+    if (call.connectedAt == null) _giveUpLater(call);
+  }
+
+  void _giveUpLater(CallSession call) {
+    _giveUpTimer?.cancel();
+    _giveUpTimer = Timer(reconnectFor, () async {
+      await _sendSignal(call.remotePubkey,
+          {'__type': 'call_ended', 'callId': call.callId});
+      await _endCallLocally(
+          reason: call.connectedAt == null ? 'not_connected' : 'connection_failed');
+    });
   }
 
   /// Caller only: starts a try now, and the next one if this doesn't help.
@@ -775,7 +804,8 @@ class CallService {
 
   void _connectionBack(CallSession call) {
     _stopReconnecting();
-    if (!call.reconnecting) return;
+    if (call.connectedAt != null && !call.reconnecting) return;
+    call.connectedAt ??= clock.now();
     call.reconnecting = false;
     _notifyState();
   }
@@ -886,7 +916,7 @@ class CallService {
     if (call != null && reason != 'disposed') {
       final status = _resolveStatus(call, reason);
       final duration = call.connectedAt != null
-          ? DateTime.now().difference(call.connectedAt!).inSeconds
+          ? clock.now().difference(call.connectedAt!).inSeconds
           : 0;
       onCallLogged?.call(CallLog(
         id: call.callId,
@@ -935,6 +965,9 @@ class CallService {
   }
 
   String _resolveStatus(CallSession call, String reason) {
+    if (call.state == CallState.connected && call.connectedAt == null) {
+      return 'failed'; // answered, but nobody heard anything
+    }
     if (call.state == CallState.connected || reason == 'local_ended' || reason == 'remote_ended') {
       return 'answered';
     }

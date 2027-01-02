@@ -30,6 +30,8 @@ String callTime(Duration d) {
 /// Why a call ended, if that isn't obvious.
 String? callEndText(CallSession call) => switch (call.endReason) {
       'connection_failed' => 'Call ended: the connection was lost',
+      'not_connected' =>
+        'Couldn\'t connect the call. Trying another network may help.',
       'no_answer' => 'No answer',
       'busy' => '${callName(call)} is on another call',
       'declined' when call.direction == CallDirection.outgoing =>

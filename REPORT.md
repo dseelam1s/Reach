@@ -301,3 +301,22 @@ realme C53 (Android 15) and Galaxy A16 5G (Android 16). **Both passed, no crash.
 - Found and fixed: an unhandled error when a nearby connection fails.
 - The live server now has two test accounts called "Robo Test".
 - Google shuts Test Lab down on September 30, 2027.
+
+## Call relay (TURN): temporary logins (Jan 2, 2027)
+
+**Code done. Not confirmed with a real call.**
+
+- The login that was written in the app's source is gone; a test keeps it out.
+- The server makes a login at Metered that expires after 24 hours and gives it to
+  signed-in phones only (`calls/ice/`). All phones share it and it is replaced
+  after 12 hours, because a plan allows few logins and a new one needs up to two
+  minutes to work. The account key never leaves the server or reaches a log.
+- Metered down: phones get STUN servers only (Metered and Cloudflare), so calls
+  that can connect directly still do.
+- The app asks before each call, waits at most 4 seconds, and keeps the login
+  until it expires.
+- An answered call shows "Connecting…" until the phones reach each other. After
+  45 seconds it ends with "Couldn't connect the call".
+- Still needed: `TURN_DOMAIN` on Render, `TURN_API_KEY` must be the Secret key,
+  a deploy, and a real call between two different networks. The old login stays
+  in the git history and in older builds: switch it off at the provider.

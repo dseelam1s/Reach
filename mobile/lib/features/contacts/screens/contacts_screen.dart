@@ -578,6 +578,7 @@ class _RecentsTabState extends State<_RecentsTab> {
     if (log.isMissed) return 'Missed';
     if (log.status == 'declined') return log.isIncoming ? 'Declined' : 'Not answered';
     if (log.status == 'no_answer') return 'No answer';
+    if (log.status == 'failed') return 'Couldn\'t connect';
     return log.isIncoming ? 'Incoming' : 'Outgoing';
   }
 
