@@ -87,17 +87,11 @@ if a decision is needed.
 - [x] Clink: the tap finds the person, then both phones show the same six-digit
   code and each person confirms before the contact is saved (Durgareddy's
   decision)
+- [x] Live server: photo, voice note and profile picture storage works, and
+  deleting an account removes its files (tested live Jan 1, 2027)
 
 ## Next, in order
 
-- [ ] **Waiting for account owner** — live server: photos, voice notes and
-  profile pictures fail, and accounts can't be deleted (checked again Jan 1,
-  2027, after the key was changed). The key ID on Render is right now, but the
-  secret doesn't belong to it: Backblaze answers "SignatureDoesNotMatch". Set
-  `S3_SECRET_KEY` on Render to the applicationKey shown together with that
-  keyID. Backblaze shows it only once, so if it's lost, create a new application
-  key and set both values. Then send a photo and a voice note between two
-  phones, and delete a test account
 - [ ] **Waiting for account owner** — call relay (TURN): create a new login at
   the relay provider, set `TURN_URLS`, `TURN_USERNAME` and `TURN_CREDENTIAL` on
   Render (see `backend/.env.example`), then delete `builtInIceServers` from
@@ -108,5 +102,7 @@ if a decision is needed.
   run one `FlutterEngine` in AppDelegate, register the plugins on it, and let a
   SceneDelegate show it; a call push that wakes the app in the background must
   still reach the call plugin. Until then the test build stays on Xcode 26
+- [ ] **Waiting for phones** — send a photo and a voice note between two phones
+  (the live server side is tested)
 - [ ] Real-phone test fixes: whatever the two-iPhone mesh test finds
   (Durgareddy will paste results)

@@ -252,3 +252,12 @@ Not merged to `main`: that waits for the phone test and approval.
   in it. A release build without the file still fails on purpose.
 - Built on this laptop: `mobile/build/app/outputs/flutter-apk/app-debug.apk`
   (64-bit phones). Not installed on a phone yet.
+
+## Live file storage works (Jan 1, 2027)
+
+- With the newest key (its ID ends in 000004) and `6957b69` deployed, tested live
+  with a throwaway account: message file and profile picture upload, both download
+  again unchanged, the account deletes, and both files are gone afterwards.
+  This settles point 1 of the summary above.
+- Tested against the server only, not yet from the app on a phone.
+- Three empty "storage test" accounts from the failed checks are still there.
