@@ -13,6 +13,7 @@ import 'package:bitchat_messenger/core/key_manager.dart';
 import 'package:bitchat_messenger/features/auth/screens/key_unreadable_screen.dart';
 import 'package:bitchat_messenger/core/message_notifier.dart';
 import 'package:bitchat_messenger/core/push_config.dart';
+import 'package:bitchat_messenger/core/read_receipts.dart';
 import 'package:bitchat_messenger/core/theme.dart';
 import 'package:bitchat_messenger/core/theme_notifier.dart';
 import 'package:bitchat_messenger/core/widgets/permission_ui.dart';
@@ -246,6 +247,7 @@ void main() async {
   await _setUpLocalNotifications();
   await _setUpPush();
   await themeNotifier.load(); // restore saved theme before first frame
+  await ReadReceipts.load();
   SystemChrome.setSystemUIOverlayStyle(const SystemUiOverlayStyle(
     statusBarColor: Colors.transparent,
   ));

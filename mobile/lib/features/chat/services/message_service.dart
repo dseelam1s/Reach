@@ -12,6 +12,7 @@ import 'package:bitchat_messenger/core/app_files.dart';
 import 'package:bitchat_messenger/core/constants.dart';
 import 'package:bitchat_messenger/core/key_manager.dart';
 import 'package:bitchat_messenger/core/media_store.dart';
+import 'package:bitchat_messenger/core/read_receipts.dart';
 import 'package:bitchat_messenger/core/message_cipher.dart';
 import 'package:bitchat_messenger/core/photo_cipher.dart';
 import 'package:bitchat_messenger/core/peer_settings_service.dart';
@@ -1862,6 +1863,7 @@ class MessageService {
     // Get unread messages received FROM this contact before marking them read
     final unread = await _dbService.getUnreadMessagesFrom(contactPubkey, _keyManager.publicKey!);
     await _dbService.markMessagesAsRead(_keyManager.publicKey!, contactPubkey);
+    if (!ReadReceipts.enabled.value) return;
     // Send a read receipt for each received message
     for (final msg in unread) {
       await _sendReadReceipt(msg.id, contactPubkey);

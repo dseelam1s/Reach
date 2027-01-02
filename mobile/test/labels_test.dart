@@ -60,7 +60,7 @@ void main() {
           type: type,
         );
     expect(of('image').preview, '📷 Photo');
-    expect(of('voice_note').preview, '🎤 Voice message');
+    expect(of('voice_note').preview, '🎤 Voice note');
     expect(of('text').preview, 'https://example.com/file#key');
   });
 

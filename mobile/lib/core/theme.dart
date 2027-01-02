@@ -62,6 +62,7 @@ class AppColors {
 
   // ── Status ────────────────────────────────────────────────────────────────
   static const Color online     = Color(0xFF22C55E);
+  static const Color unread     = Color(0xFF128C4A);
   static const Color offline    = Color(0xFF8494AD);
   static const Color delivered  = primary;
   static const Color error      = Color(0xFFDC2626);

@@ -5,7 +5,6 @@ import 'package:flutter/material.dart';
 import 'package:bitchat_messenger/core/labels.dart';
 import 'package:bitchat_messenger/core/theme.dart';
 import 'package:bitchat_messenger/core/widgets/permission_ui.dart';
-import 'package:bitchat_messenger/core/server_service.dart';
 import 'package:bitchat_messenger/features/contacts/models/contact.dart';
 import 'package:bitchat_messenger/features/chat/services/message_service.dart';
 import 'package:bitchat_messenger/features/calls/services/call_service.dart';
@@ -14,6 +13,7 @@ import 'package:bitchat_messenger/core/widgets/peer_avatar.dart';
 import 'package:bitchat_messenger/features/campfire/screens/campfire_tab.dart';
 import 'package:bitchat_messenger/features/campfire/services/campfire_service.dart';
 import 'package:bitchat_messenger/features/contacts/screens/clink_screen.dart';
+import 'package:bitchat_messenger/features/contacts/screens/people_search_sheet.dart';
 import 'package:share_plus/share_plus.dart';
 
 /// The Radar — BitChat's signature screen.
@@ -324,7 +324,7 @@ class _RadarScreenState extends State<RadarScreen>
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
-      builder: (ctx) => _RadarSearchSheet(
+      builder: (ctx) => PeopleSearchSheet(
         onOpen: (pubkey, name) {
           Navigator.pop(ctx);
           _openChat(pubkey, name);
@@ -814,144 +814,4 @@ class _RingsPainter extends CustomPainter {
       old.radii != radii ||
       old.isDark != isDark ||
       old.sweep != sweep;
-}
-
-// ── Search sheet ────────────────────────────────────────────────────────────
-
-class _RadarSearchSheet extends StatefulWidget {
-  final void Function(String pubkey, String name) onOpen;
-  final Future<void> Function(String pubkey, String name) onSave;
-  final bool Function(String pubkey) isContact;
-
-  const _RadarSearchSheet({
-    required this.onOpen,
-    required this.onSave,
-    required this.isContact,
-  });
-
-  @override
-  State<_RadarSearchSheet> createState() => _RadarSearchSheetState();
-}
-
-class _RadarSearchSheetState extends State<_RadarSearchSheet> {
-  final _controller = TextEditingController();
-  List<Map<String, dynamic>> _results = [];
-  bool _searching = false;
-  bool _searched = false;
-  Timer? _debounce;
-
-  @override
-  void dispose() {
-    _debounce?.cancel();
-    _controller.dispose();
-    super.dispose();
-  }
-
-  void _onChanged(String value) {
-    _debounce?.cancel();
-    _debounce = Timer(const Duration(milliseconds: 450), () => _search(value.trim()));
-  }
-
-  Future<void> _search(String query) async {
-    if (query.isEmpty) {
-      if (mounted) setState(() { _results = []; _searched = false; });
-      return;
-    }
-    setState(() => _searching = true);
-
-    List<Map<String, dynamic>> results = [];
-    final digits = query.replaceAll(RegExp(r'\D'), '');
-    if (digits.length == 8) {
-      final hit = await ServerService().lookupByShortId(digits);
-      if (hit != null) results = [hit];
-    } else {
-      results = await ServerService().searchProfiles(query) ?? [];
-    }
-
-    if (mounted) {
-      setState(() {
-        _results = results;
-        _searching = false;
-        _searched = true;
-      });
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
-      child: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: _controller,
-                autofocus: true,
-                onChanged: _onChanged,
-                decoration: const InputDecoration(
-                  hintText: 'Name or 8-digit ID',
-                  prefixIcon: Icon(Icons.search),
-                ),
-              ),
-              const SizedBox(height: 8),
-              if (_searching)
-                const Padding(
-                  padding: EdgeInsets.all(20),
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
-              else if (_searched && _results.isEmpty)
-                const Padding(
-                  padding: EdgeInsets.all(20),
-                  child: Text('No one found', style: TextStyle(color: AppColors.textMuted)),
-                )
-              else
-                ConstrainedBox(
-                  constraints: const BoxConstraints(maxHeight: 320),
-                  child: ListView.builder(
-                    shrinkWrap: true,
-                    itemCount: _results.length,
-                    itemBuilder: (_, i) {
-                      final r = _results[i];
-                      final pubkey = r['pubkey'] as String? ?? '';
-                      final name = (r['display_name'] as String?)?.trim();
-                      final shortId = r['short_id'] as String? ??
-                          (pubkey.isNotEmpty ? Contact.shortIdFor(pubkey) : '');
-                      final label = (name?.isNotEmpty == true) ? name! : '#$shortId';
-                      return ListTile(
-                        contentPadding: EdgeInsets.zero,
-                        leading: CircleAvatar(
-                          backgroundColor: AppColors.primary,
-                          child: Text(
-                            nameInitial(label),
-                            style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700),
-                          ),
-                        ),
-                        title: Text(label, style: const TextStyle(fontWeight: FontWeight.w600)),
-                        subtitle: Text('#$shortId',
-                            style: const TextStyle(fontSize: 12, letterSpacing: 1)),
-                        trailing: widget.isContact(pubkey)
-                            ? null
-                            : TextButton(
-                                onPressed: pubkey.isEmpty
-                                    ? null
-                                    : () async {
-                                        await widget.onSave(pubkey, label);
-                                        if (mounted) setState(() {});
-                                      },
-                                child: const Text('Save'),
-                              ),
-                        onTap: pubkey.isEmpty ? null : () => widget.onOpen(pubkey, label),
-                      );
-                    },
-                  ),
-                ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
 }

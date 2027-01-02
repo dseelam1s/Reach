@@ -13,42 +13,31 @@ import 'package:bitchat_messenger/features/profile/services/profile_picture_cach
 import 'package:bitchat_messenger/features/profile/services/profile_sync_service.dart';
 import 'package:bitchat_messenger/core/server_service.dart';
 import 'package:bitchat_messenger/features/calls/screens/in_call_screen.dart';
+import 'package:bitchat_messenger/core/widgets/look.dart';
 import 'package:bitchat_messenger/core/widgets/peer_avatar.dart';
 import 'package:bitchat_messenger/features/chat/screens/chat_screen.dart';
-
-// Beacon family — keep in sync with the palette in chats_screen.dart.
-const List<Color> _kAvatarPalette = [
-  Color(0xFF3D5AFE), Color(0xFF00A8B5), Color(0xFFFF5C39),
-  Color(0xFF7C4DFF), Color(0xFF0091EA), Color(0xFFFF8F00),
-  Color(0xFF2E9E5B), Color(0xFFD81B60), Color(0xFF5C74FF),
-  Color(0xFF00B8D4),
-];
-
-Color _avatarColor(String pubkey) {
-  if (pubkey.isEmpty) return _kAvatarPalette[0];
-  int hash = 0;
-  for (final c in pubkey.codeUnits) { hash = (hash * 31 + c) & 0x7FFFFFFF; }
-  return _kAvatarPalette[hash % _kAvatarPalette.length];
-}
 
 class ContactsScreen extends StatelessWidget {
   final DatabaseService dbService;
   final MessageService messageService;
   final CallService? callService;
+  final bool showContacts; // open on Contacts instead of Calls
 
   const ContactsScreen({
     super.key,
     required this.dbService,
     required this.messageService,
     this.callService,
+    this.showContacts = false,
   });
 
   @override
   Widget build(BuildContext context) {
     // Two tabs: call history + the contacts book (with per-contact
-    // voice/video call buttons). Reached from the phone icon in Chats.
+    // voice/video call buttons). Reached from the menu and button in Chats.
     return DefaultTabController(
       length: 2,
+      initialIndex: showContacts ? 1 : 0,
       child: Scaffold(
         appBar: AppBar(
           title: const Text('Calls & Contacts'),
@@ -488,7 +477,7 @@ class _RecentsTabState extends State<_RecentsTab> {
             ? log.remoteName!
             : '#${Contact.shortIdFor(log.remotePubkey)}';
     final isMissed = log.isMissed;
-    final avatarColor = _avatarColor(log.remotePubkey);
+    final avatarColor = personColor(log.remotePubkey);
     final dt = DateTime.fromMillisecondsSinceEpoch(log.startedAt * 1000);
     final timeLabel = _formatTime(dt);
 
@@ -1119,7 +1108,7 @@ class _ContactsTabState extends State<_ContactsTab> {
   }
 
   Widget _contactAvatar(Contact contact, String label, bool isNearby) {
-    final color = _avatarColor(contact.pubkey);
+    final color = personColor(contact.pubkey);
     final initial = nameInitial(label);
 
     Widget fallback = Center(

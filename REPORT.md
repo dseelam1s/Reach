@@ -51,3 +51,22 @@ real phone unless it says so.
 - The test build now picks Xcode 26 when the build machine has moved on, and
   warns if there is none. This step hasn't been run yet: it runs with the next
   "iOS unsigned IPA" build. The plan for the real change is in `TASKS.md`.
+
+## New look: how it is checked
+
+- Every screen is drawn to a picture with pretend people and compared with
+  `design/wireframes.html`, in light and dark. That shows layout and colours,
+  not how it feels on a phone.
+- Test and analyze numbers are for the whole app at that commit.
+
+## New look 1: Chats list
+
+- Title "Reach", search box, people and groups in one list, ticks and a waiting
+  clock in front of my own last message, green unread numbers, blue "Bluetooth"
+  label for people in range, round button for a new chat.
+- Blue ticks mean read. They need a real receipt, and there is a new switch for
+  them: Settings, "Read receipts". Off works both ways, like WhatsApp.
+- Search also offers "Find … on Reach" for people you don't have yet.
+- Moved into the menu: new group, calls, my status. The status row shows once
+  you or a contact has a status. The "in range now" row is gone: that is Radar.
+- Not shown: a green "online" dot. Reach doesn't know who is online.

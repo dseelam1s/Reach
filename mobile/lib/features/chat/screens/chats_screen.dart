@@ -1,6 +1,4 @@
 import 'dart:async';
-import 'dart:io';
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_animate/flutter_animate.dart';
@@ -16,46 +14,42 @@ import 'package:bitchat_messenger/features/chat/services/message_service.dart';
 import 'package:bitchat_messenger/features/profile/services/profile_sync_service.dart';
 import 'package:bitchat_messenger/features/chat/screens/chat_screen.dart';
 import 'package:bitchat_messenger/features/contacts/screens/contacts_screen.dart';
+import 'package:bitchat_messenger/features/contacts/screens/people_search_sheet.dart';
 import 'package:bitchat_messenger/features/profile/screens/backup_form.dart';
-import 'package:bitchat_messenger/features/profile/screens/profile_screen.dart';
 import 'package:bitchat_messenger/features/groups/services/group_service.dart';
 import 'package:bitchat_messenger/features/groups/screens/create_group_screen.dart';
 import 'package:bitchat_messenger/features/groups/screens/group_chat_screen.dart';
 import 'package:bitchat_messenger/features/profile/services/profile_picture_cache_service.dart';
+import 'package:bitchat_messenger/core/widgets/look.dart';
 import 'package:bitchat_messenger/core/widgets/peer_avatar.dart';
 
-// Distinct avatar background colors derived from pubkey hash.
-// Beacon family — keep in sync with the palette in contacts_screen.dart.
-const _kAvatarPalette = [
-  Color(0xFF3D5AFE),
-  Color(0xFF00A8B5),
-  Color(0xFFFF5C39),
-  Color(0xFF7C4DFF),
-  Color(0xFF0091EA),
-  Color(0xFFFF8F00),
-  Color(0xFF2E9E5B),
-  Color(0xFFD81B60),
-  Color(0xFF5C74FF),
-  Color(0xFF00B8D4),
-];
-
-Color _avatarColor(String pubkey) {
-  // Same hash as contacts_screen so a person keeps one color everywhere.
-  if (pubkey.isEmpty) return _kAvatarPalette[0];
-  int hash = 0;
-  for (final c in pubkey.codeUnits) {
-    hash = (hash * 31 + c) & 0x7FFFFFFF;
-  }
-  return _kAvatarPalette[hash % _kAvatarPalette.length];
-}
-
-class _DmItem {
-  final Contact contact;
-  final Message? lastMessage; // null: saved contact with no conversation yet
+/// One line in the list: a person or a group.
+class _ChatItem {
+  final Contact? contact; // null for a group
+  final Map<String, dynamic>? group;
+  final String name;
+  final Message? last; // null: no conversation yet
+  final int timestamp;
   final int unread;
   final bool isNearby;
-  _DmItem({required this.contact, required this.lastMessage, required this.unread, required this.isNearby});
-  int get sortTimestamp => lastMessage?.timestamp ?? 0;
+  _ChatItem({
+    this.contact,
+    this.group,
+    required this.name,
+    required this.last,
+    required this.timestamp,
+    required this.unread,
+    this.isNearby = false,
+  });
+
+  String get id => contact?.pubkey ?? group!['groupId'] as String;
+
+  bool matches(String query) {
+    final shortId = contact?.shortId ?? '';
+    final digits = query.startsWith('#') ? query.substring(1) : query;
+    return name.toLowerCase().contains(query) ||
+        (digits.isNotEmpty && shortId.startsWith(digits));
+  }
 }
 
 class ChatsScreen extends StatefulWidget {
@@ -89,7 +83,8 @@ class _ChatsScreenState extends State<ChatsScreen> {
   Map<String, Map<String, dynamic>> _statusByPubkey = {};
   Map<String, Message> _groupLastMsgs = {};
   Map<String, int> _groupUnread = {};
-  int _profileVisits = 0;
+  final _search = TextEditingController();
+  final _searchFocus = FocusNode();
 
   @override
   void initState() {
@@ -121,20 +116,12 @@ class _ChatsScreenState extends State<ChatsScreen> {
   }
 
   Future<void> _loadGroups() async {
-    // Copy: db.query returns a read-only list and we sort it below.
-    final groups =
-        List<Map<String, dynamic>>.of(await widget.dbService.getGroups());
+    final groups = await widget.dbService.getGroups();
     final lastMsgs = await widget.dbService.getGroupLastMessages();
     final myPub = widget.messageService.publicKey;
     final unread = myPub == null
         ? <String, int>{}
         : await widget.dbService.getGroupUnreadCounts(myPub);
-    // Most recent activity first; untouched groups by creation date.
-    groups.sort((a, b) {
-      final ta = lastMsgs[a['groupId']]?.timestamp ?? (a['createdAt'] as int? ?? 0);
-      final tb = lastMsgs[b['groupId']]?.timestamp ?? (b['createdAt'] as int? ?? 0);
-      return tb.compareTo(ta);
-    });
     if (mounted) {
       setState(() {
         _groups = groups;
@@ -193,6 +180,8 @@ class _ChatsScreenState extends State<ChatsScreen> {
     _nearbySub?.cancel();
     _messageSub?.cancel();
     _groupSub?.cancel();
+    _search.dispose();
+    _searchFocus.dispose();
     super.dispose();
   }
 
@@ -239,104 +228,126 @@ class _ChatsScreenState extends State<ChatsScreen> {
     ).then((_) => _loadAll());
   }
 
-  void _openNearbyUser(String pubkey, {String? suggestedName}) {
-    final existing = _contacts.firstWhere(
-      (c) => c.pubkey == pubkey,
-      orElse: () => Contact(pubkey: pubkey),
-    );
-    if (_contacts.any((c) => c.pubkey == pubkey) && !existing.isPending) {
-      _openDm(existing);
-      return;
-    }
-    final cleanName = suggestedName?.replaceAll(RegExp(r'\s*#\d+$'), '').trim();
-    final displayName = (cleanName != null && cleanName.isNotEmpty)
-        ? cleanName
-        : '#${Contact.shortIdFor(pubkey)}';
-    _openDm(Contact(pubkey: pubkey, name: displayName));
-  }
-
-  List<_DmItem> _buildList() {
+  /// People and groups together, the latest on top.
+  List<_ChatItem> _buildList() {
     final nearby = widget.messageService.nearbyUsers;
-    final items = <_DmItem>[];
-    final contactPubkeys = {for (final c in _contacts) c.pubkey};
-    for (final contact in _contacts) {
+    final items = <_ChatItem>[];
+    final saved = {for (final c in _contacts) c.pubkey};
+    for (final contact in [
       // Contacts without a conversation are included too — a saved person is
       // just a chat that hasn't started yet (they sort below real chats).
-      items.add(_DmItem(
+      ..._contacts,
+      for (final pubkey in _lastMessages.keys)
+        if (!saved.contains(pubkey))
+          Contact(pubkey: pubkey, name: _nameHeard(pubkey)),
+    ]) {
+      final last = _lastMessages[contact.pubkey];
+      // Only trust senderName from INCOMING messages — on outgoing ones it's
+      // OUR name (bug: chats titled with your own name after you sent last).
+      final senderName =
+          last?.senderPubkey == contact.pubkey ? last?.senderName : null;
+      items.add(_ChatItem(
         contact: contact,
-        lastMessage: _lastMessages[contact.pubkey],
+        name: [contact.name, senderName]
+                .where((n) => n != null && n.isNotEmpty)
+                .firstOrNull ??
+            '#${contact.shortId}',
+        last: last,
+        timestamp: last?.timestamp ?? 0,
         unread: _unreadCounts[contact.pubkey] ?? 0,
         isNearby: nearby.contains(contact.pubkey),
       ));
     }
-    for (final pubkey in _lastMessages.keys) {
-      if (!contactPubkeys.contains(pubkey)) {
-        final lastMsg = _lastMessages[pubkey]!;
-        final bleRaw = widget.messageService.nearbyDeviceNames[pubkey];
-        final bleName = bleRaw?.replaceAll(RegExp(r'\s*#\d+$'), '').trim();
-        final senderName = lastMsg.senderPubkey == pubkey ? lastMsg.senderName : null;
-        final name = (bleName?.isNotEmpty == true) ? bleName : (senderName?.isNotEmpty == true) ? senderName : null;
-        items.add(_DmItem(
-          contact: Contact(pubkey: pubkey, name: name),
-          lastMessage: lastMsg,
-          unread: _unreadCounts[pubkey] ?? 0,
-          isNearby: nearby.contains(pubkey),
-        ));
-      }
+    for (final group in _groups) {
+      final id = group['groupId'] as String;
+      final last = _groupLastMsgs[id];
+      items.add(_ChatItem(
+        group: group,
+        name: group['name'] as String? ?? 'Group',
+        last: last,
+        timestamp: last?.timestamp ?? (group['createdAt'] as int? ?? 0),
+        unread: _groupUnread[id] ?? 0,
+      ));
     }
-    items.sort((a, b) => b.sortTimestamp.compareTo(a.sortTimestamp));
+    items.sort((a, b) => b.timestamp.compareTo(a.timestamp));
     return items;
+  }
+
+  /// The name someone goes by who isn't in my contacts.
+  String? _nameHeard(String pubkey) {
+    final name = widget.messageService.nearbyDeviceNames[pubkey]
+        ?.replaceAll(RegExp(r'\s*#\d+$'), '')
+        .trim();
+    return name?.isNotEmpty == true ? name : null;
   }
 
   @override
   Widget build(BuildContext context) {
     final items = _buildList();
+    final query = _search.text.trim().toLowerCase();
+    final shown =
+        query.isEmpty ? items : items.where((i) => i.matches(query)).toList();
     final isDark = Theme.of(context).brightness == Brightness.dark;
-
-    final nearby = widget.messageService.nearbyUsers;
+    final someStatus = _statusByPubkey.isNotEmpty;
 
     return Scaffold(
       appBar: AppBar(
-        leadingWidth: 56,
-        leading: Padding(
-          padding: const EdgeInsets.only(left: 16),
-          child: GestureDetector(
-            onTap: _openProfile,
-            child: PeerAvatar(
-              name: widget.messageService.username ?? '•',
-              localPath: _myPicPath,
-              picUrl: widget.messageService.profilePictureUrl,
-              size: 34,
-              bgColor: Colors.white24,
-            ),
-          ),
-        ),
-        title: const Text(
-          'Chats',
-          style: TextStyle(fontWeight: FontWeight.w700, fontSize: 22, letterSpacing: -0.5),
-        ),
+        title: const Text('Reach'),
         actions: [
           IconButton(
-            icon: const Icon(Icons.group_add_outlined, size: 23),
-            tooltip: 'New group',
-            onPressed: _newGroup,
+            icon: const Icon(Icons.search),
+            tooltip: 'Search',
+            onPressed: _searchFocus.requestFocus,
           ),
-          IconButton(
-            icon: const Icon(Icons.call_outlined, size: 23),
-            tooltip: 'Calls',
-            onPressed: _openCalls,
+          PopupMenuButton<VoidCallback>(
+            icon: const Icon(Icons.more_vert),
+            onSelected: (open) => open(),
+            itemBuilder: (_) => [
+              PopupMenuItem(value: _newGroup, child: const Text('New group')),
+              PopupMenuItem(value: _openCalls, child: const Text('Calls')),
+              PopupMenuItem(
+                  value: _showSetStatusSheet, child: const Text('My status')),
+            ],
           ),
-          const SizedBox(width: 4),
         ],
+      ),
+      floatingActionButton: FloatingActionButton(
+        tooltip: 'New chat',
+        onPressed: () => _openCalls(contacts: true),
+        child: const Icon(Icons.add_comment_outlined),
       ),
       body: Column(
         children: [
-          _buildTodayStrip(isDark),
-          const NotificationsNotice(),
-          BackupReminder(
-            // Look again after Settings, where a backup can be made too.
-            key: ValueKey(_profileVisits),
-            account: () {
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 12, 14, 4),
+            child: TextField(
+              controller: _search,
+              focusNode: _searchFocus,
+              onChanged: (_) => setState(() {}),
+              textInputAction: TextInputAction.search,
+              decoration: InputDecoration(
+                isDense: true,
+                hintText: 'Search chats and people',
+                prefixIcon: const Icon(Icons.search, size: 20),
+                suffixIcon: query.isEmpty
+                    ? null
+                    : IconButton(
+                        icon: const Icon(Icons.close, size: 18),
+                        tooltip: 'Clear',
+                        onPressed: () {
+                          _search.clear();
+                          _searchFocus.unfocus();
+                          setState(() {});
+                        },
+                      ),
+                contentPadding: const EdgeInsets.symmetric(vertical: 11),
+              ),
+            ),
+          ),
+          if (query.isEmpty) ...[
+            if (someStatus) _buildTodayStrip(isDark),
+            const NotificationsNotice(),
+            BackupReminder(account: () {
               final ms = widget.messageService;
               final privateKey = ms.privateKey, publicKey = ms.publicKey;
               if (privateKey == null || publicKey == null) return null;
@@ -345,33 +356,57 @@ class _ChatsScreenState extends State<ChatsScreen> {
                 publicKey: publicKey,
                 name: ms.username ?? '',
               );
-            },
-          ),
-          if (nearby.isNotEmpty) _buildNearbyStrip(nearby, isDark),
-          if (_groups.isNotEmpty) _buildGroupsStrip(isDark),
+            }),
+          ],
           Expanded(
-            child: items.isEmpty && _groups.isEmpty
+            child: items.isEmpty && query.isEmpty
                 ? _buildEmpty()
-                : _buildList2(items, isDark),
+                : ListView.builder(
+                    padding: const EdgeInsets.fromLTRB(14, 0, 14, 90),
+                    itemCount: shown.length + (query.isEmpty ? 0 : 1),
+                    itemBuilder: (_, i) => i < shown.length
+                        ? _buildRow(shown[i], isDark)
+                        : _buildFindPeople(),
+                  ),
           ),
         ],
       ),
     );
   }
 
-  void _openProfile() {
-    Navigator.push(
-      context,
-      MaterialPageRoute(
-        builder: (_) => ProfileScreen(messageService: widget.messageService),
-      ),
-    ).then((_) {
-      if (mounted) setState(() => _profileVisits++);
-      _loadAll();
-    });
-  }
+  /// Under the search results: look for someone I don't have yet.
+  Widget _buildFindPeople() => ListTile(
+        contentPadding: const EdgeInsets.symmetric(horizontal: 2),
+        leading: const CircleAvatar(
+          radius: 24,
+          backgroundColor: AppColors.primary,
+          child: Icon(Icons.person_search_outlined, color: Colors.white),
+        ),
+        title: Text('Find “${_search.text.trim()}” on Reach'),
+        subtitle: const Text('By name or 8-digit ID'),
+        onTap: () => showModalBottomSheet<void>(
+          context: context,
+          isScrollControlled: true,
+          builder: (ctx) => PeopleSearchSheet(
+            query: _search.text.trim(),
+            isContact: (pubkey) => _contacts.any((c) => c.pubkey == pubkey),
+            onOpen: (pubkey, name) {
+              Navigator.pop(ctx);
+              _openDm(
+                  _contacts.where((c) => c.pubkey == pubkey).firstOrNull ??
+                      Contact(pubkey: pubkey, name: name));
+            },
+            onSave: (pubkey, name) async {
+              await widget.dbService.insertContact(Contact(
+                  pubkey: pubkey, name: name.startsWith('#') ? null : name));
+              widget.messageService.triggerContactsBackup();
+              await _loadAll();
+            },
+          ),
+        ),
+      );
 
-  void _openCalls() {
+  void _openCalls({bool contacts = false}) {
     Navigator.push(
       context,
       MaterialPageRoute(
@@ -379,6 +414,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
           dbService: widget.dbService,
           messageService: widget.messageService,
           callService: widget.callService,
+          showContacts: contacts,
         ),
       ),
     ).then((_) => _loadAll());
@@ -421,7 +457,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
                 localPath: c.profilePictureLocalPath,
                 picUrl: c.profilePictureUrl,
                 size: 52,
-                bgColor: _avatarColor(c.pubkey),
+                bgColor: personColor(c.pubkey),
               ),
               emoji: _statusByPubkey[c.pubkey]?['emoji'] as String? ?? '',
               isAdd: false,
@@ -571,7 +607,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
                         _loadStatuses(_contacts);
                       },
                       child: const Text('Clear',
-                          style: TextStyle(color: AppColors.coral)),
+                          style: TextStyle(color: AppColors.error)),
                     ),
                   const Spacer(),
                   FilledButton(
@@ -634,7 +670,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
               localPath: c.profilePictureLocalPath,
               picUrl: c.profilePictureUrl,
               size: 56,
-              bgColor: _avatarColor(c.pubkey),
+              bgColor: personColor(c.pubkey),
             ),
             const SizedBox(height: 10),
             Text(c.name ?? '#${c.shortId}',
@@ -667,407 +703,134 @@ class _ChatsScreenState extends State<ChatsScreen> {
     );
   }
 
-  Widget _buildGroupsStrip(bool isDark) {
-    final myPub = widget.messageService.publicKey;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        for (final g in _groups)
-          Builder(builder: (context) {
-            final gid = g['groupId'] as String;
-            final last = _groupLastMsgs[gid];
-            final unread = _groupUnread[gid] ?? 0;
-            final hasUnread = unread > 0;
-            final String preview;
-            if (last == null) {
-              preview = (g['isAdmin'] as int? ?? 0) == 1
-                  ? 'You\'re the admin · say hi 👋'
-                  : 'No messages yet — say hi 👋';
-            } else {
-              final who = last.senderPubkey == myPub
-                  ? 'You'
-                  : ((last.senderLabel?.isNotEmpty == true)
-                      ? last.senderLabel!
-                      : 'Member');
-              preview = '$who: ${last.preview}';
-            }
-            return InkWell(
-              onTap: () => _openGroup(gid),
-              child: Padding(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 16, vertical: 7),
-                child: Row(
-                  children: [
-                    Builder(builder: (_) {
-                      // Per-group hue so a stack of groups doesn't read as
-                      // four identical blue dots.
-                      final seed = _avatarColor(gid);
-                      return Container(
-                        width: 54,
-                        height: 54,
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          gradient: LinearGradient(
-                            begin: Alignment.topLeft,
-                            end: Alignment.bottomRight,
-                            colors: [_AvatarPalette.lighten(seed, 0.18), seed],
-                          ),
-                          boxShadow: AppDepth.soft(seed, opacity: 0.16),
-                        ),
-                        child: const Icon(Icons.groups_rounded,
-                            color: Colors.white, size: 26),
-                      );
-                    }),
-                    const SizedBox(width: 13),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              Flexible(
-                                child: Text(
-                                  g['name'] as String? ?? 'Group',
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                      fontSize: 16,
-                                      fontWeight: FontWeight.w600),
-                                ),
-                              ),
-                              if ((g['membersVisible'] as int? ?? 1) == 0) ...[
-                                const SizedBox(width: 6),
-                                const Icon(Icons.visibility_off,
-                                    size: 13, color: AppColors.coral),
-                              ],
-                              if ((g['membersCanMessage'] as int? ?? 1) ==
-                                  0) ...[
-                                const SizedBox(width: 6),
-                                const Icon(Icons.campaign_outlined,
-                                    size: 14, color: AppColors.coral),
-                              ],
-                              if (widget.messageService.peerSettings
-                                  .isMuted(gid)) ...[
-                                const SizedBox(width: 6),
-                                const Icon(Icons.notifications_off_outlined,
-                                    size: 14, color: AppColors.textMuted),
-                              ],
-                              const Spacer(),
-                              Text(
-                                last == null ? '' : _formatTime(last.timestamp),
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  color: hasUnread
-                                      ? AppColors.online
-                                      : (isDark
-                                          ? AppColors.darkTextMuted
-                                          : AppColors.textMuted),
-                                  fontWeight: hasUnread
-                                      ? FontWeight.w600
-                                      : FontWeight.normal,
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 2),
-                          Row(
-                            children: [
-                              Expanded(
-                                child: Text(
-                                  preview,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontSize: 13.5,
-                                    fontWeight: hasUnread
-                                        ? FontWeight.w500
-                                        : FontWeight.normal,
-                                    color: hasUnread
-                                        ? (isDark
-                                            ? AppColors.darkTextSecondary
-                                            : AppColors.textSecondary)
-                                        : (isDark
-                                            ? AppColors.darkTextMuted
-                                            : AppColors.textMuted),
-                                  ),
-                                ),
-                              ),
-                              if (hasUnread) ...[
-                                const SizedBox(width: 8),
-                                _UnreadBadge(count: unread),
-                              ],
-                            ],
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            );
-          }),
-        // Hairline separating groups from DMs — barely-there, not a rule.
-        Padding(
-          padding: const EdgeInsets.fromLTRB(20, 6, 20, 2),
-          child: Divider(
-              height: 1,
-              thickness: 1,
-              color: (isDark ? AppColors.darkDivider : AppColors.divider)
-                  .withValues(alpha: 0.6)),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildNearbyStrip(Set<String> nearby, bool isDark) {
-    final names = widget.messageService.nearbyDeviceNames;
-    final entries = nearby.toList();
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(20, 6, 20, 0),
-          child: Text(
-            '● IN RANGE NOW',
-            style: TextStyle(
-              fontSize: 10,
-              fontWeight: FontWeight.w700,
-              letterSpacing: 1,
-              color: AppColors.coral,
-            ),
-          ),
-        ),
-        SizedBox(
-          height: 84,
-          child: ListView.separated(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.fromLTRB(20, 8, 20, 4),
-            itemCount: entries.length,
-            separatorBuilder: (_, i) => const SizedBox(width: 14),
-            itemBuilder: (_, i) {
-              final pubkey = entries[i];
-              final contactMatch =
-                  _contacts.where((c) => c.pubkey == pubkey).toList();
-              final raw = names[pubkey];
-              final cleaned = raw?.replaceAll(RegExp(r'\s*#\d+$'), '').trim();
-              final name = contactMatch.isNotEmpty &&
-                      contactMatch.first.name?.isNotEmpty == true
-                  ? contactMatch.first.name!
-                  : (cleaned?.isNotEmpty == true
-                      ? cleaned!
-                      : '#${Contact.shortIdFor(pubkey)}');
-              final contactPic = contactMatch.isNotEmpty ? contactMatch.first : null;
-              return GestureDetector(
-                onTap: () => _openNearbyUser(pubkey, suggestedName: name),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    PeerAvatar(
-                      name: name,
-                      localPath: contactPic?.profilePictureLocalPath,
-                      picUrl: contactPic?.profilePictureUrl,
-                      size: 48,
-                      bgColor: _avatarColor(pubkey),
-                      border: Border.all(color: AppColors.coral, width: 2.5),
-                      boxShadow: [
-                        BoxShadow(
-                          color: AppColors.coral.withAlpha(70),
-                          blurRadius: 8,
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      name.length > 9 ? '${name.characters.take(8)}…' : name,
-                      style: TextStyle(
-                        fontSize: 10.5,
-                        fontWeight: FontWeight.w600,
-                        color: isDark
-                            ? AppColors.darkTextSecondary
-                            : AppColors.textSecondary,
-                      ),
-                    ),
-                  ],
-                ),
-              );
-            },
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildList2(List<_DmItem> items, bool isDark) {
-    // No dividers: modern messaging lists separate with rhythm, not rules.
-    return ListView.builder(
-      padding: const EdgeInsets.only(top: 4, bottom: 100),
-      itemCount: items.length,
-      itemBuilder: (_, i) => _buildRow(items[i], isDark)
-          .animate()
-          .fadeIn(
-            duration: 260.ms,
-            // Stagger caps at 6 so a long list never feels sluggish.
-            delay: (i.clamp(0, 6) * 32).ms,
-          )
-          .slideY(begin: 0.06, end: 0, curve: Curves.easeOutCubic),
-    );
-  }
-
-  Widget _buildRow(_DmItem item, bool isDark) {
-    final contact = item.contact;
-    final lastMsg = item.lastMessage;
-    // Only trust senderName from INCOMING messages — on outgoing ones it's
-    // OUR name (bug: chats titled with your own name after you sent last).
-    // Priority stays: contact-saved name > peer's self-set name > #shortId.
-    final senderName = (lastMsg != null && lastMsg.senderPubkey == contact.pubkey)
-        ? lastMsg.senderName
-        : null;
-    final label = contact.name?.isNotEmpty == true
-        ? contact.name!
-        : (senderName != null && senderName.isNotEmpty)
-            ? senderName
-            : '#${contact.shortId}';
+  Widget _buildRow(_ChatItem item, bool isDark) {
+    final last = item.last;
+    final group = item.group;
+    final me = widget.messageService.publicKey;
+    final isMine = last != null && me != null && last.senderPubkey == me;
     final hasUnread = item.unread > 0;
-    final myPubkey = widget.messageService.publicKey;
-    final isMe = lastMsg != null && lastMsg.senderPubkey == myPubkey;
+    final muted = isDark ? AppColors.darkTextMuted : AppColors.textMuted;
+    final settings = widget.messageService.peerSettings;
 
     final String preview;
-    if (lastMsg == null) {
-      preview = contact.isPending
-          ? 'Waiting to be found…'
-          : item.isNearby
-              ? '● nearby — say hi over bluetooth'
+    if (last == null) {
+      preview = group != null
+          ? 'No messages yet — say hi 👋'
+          : item.contact!.isPending
+              ? 'Waiting to be found…'
               : 'No messages yet — say hi';
+    } else if (isMine && last.status == 'pending') {
+      final canSend = item.isNearby || widget.messageService.hasInternet;
+      preview = canSend ? last.preview : 'Waiting to send…';
+    } else if (isMine && last.status == 'failed') {
+      preview = 'Not sent · ${last.preview}';
+    } else if (group != null && !isMine) {
+      final who = last.senderLabel;
+      preview = '${who?.isNotEmpty == true ? who : 'Member'}: ${last.preview}';
     } else {
-      preview = isMe ? 'You: ${lastMsg.preview}' : lastMsg.preview;
+      preview = last.preview;
     }
 
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
-      child: Material(
-        color: hasUnread
-            ? (isDark ? AppColors.darkSurface : AppColors.surface)
-            : Colors.transparent,
-        borderRadius: BorderRadius.circular(20),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(20),
-          onTap: () => _openDm(contact, resolvedName: label),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 11),
-            child: Row(
-              children: [
-                // ── Avatar ──────────────────────────────────────────────────
-                _Avatar(
-                  name: label,
-                  pubkey: contact.pubkey,
-                  localPath: contact.profilePictureLocalPath,
-                  picUrl: contact.profilePictureUrl,
-                  isOnline: item.isNearby,
-                  size: 54,
-                  bgColor: _avatarColor(contact.pubkey),
-                ),
+    Widget small(IconData icon) => Padding(
+        padding: const EdgeInsets.only(left: 6),
+        child: Icon(icon, size: 15, color: muted));
 
-                const SizedBox(width: 13),
-
-                // ── Content ────────────────────────────────────────────────
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+    return InkWell(
+      onTap: () => group != null
+          ? _openGroup(item.id)
+          : _openDm(item.contact!, resolvedName: item.name),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 10),
+        decoration: BoxDecoration(
+          border: Border(
+              bottom: BorderSide(
+                  color: isDark ? AppColors.darkDivider : AppColors.divider)),
+        ),
+        child: Row(
+          children: [
+            PeerAvatar(
+              name: item.name,
+              localPath: item.contact?.profilePictureLocalPath,
+              picUrl: item.contact?.profilePictureUrl,
+              size: 48,
+              bgColor: personColor(item.id),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
                     children: [
-                      // Name + timestamp row
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.baseline,
-                        textBaseline: TextBaseline.alphabetic,
-                        children: [
-                          Expanded(
-                            child: Text(
-                              label,
-                              style: TextStyle(
-                                fontSize: 16,
-                                fontWeight: hasUnread
-                                    ? FontWeight.w800
-                                    : FontWeight.w600,
-                                letterSpacing: -0.3,
-                                color: isDark
-                                    ? AppColors.darkTextPrimary
-                                    : AppColors.textPrimary,
-                              ),
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Text(
-                            lastMsg == null
-                                ? ''
-                                : _formatTime(lastMsg.timestamp),
-                            style: TextStyle(
-                              fontSize: 11.5,
-                              letterSpacing: -0.1,
-                              color: hasUnread
-                                  ? AppColors.primary
-                                  : (isDark
-                                      ? AppColors.darkTextMuted
-                                      : AppColors.textMuted),
-                              fontWeight:
-                                  hasUnread ? FontWeight.w700 : FontWeight.w500,
-                            ),
-                          ),
-                        ],
+                      Flexible(
+                        child: Text(
+                          item.name,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                              fontSize: 16, fontWeight: FontWeight.w700),
+                        ),
                       ),
-
-                      const SizedBox(height: 4),
-
-                      // Preview + unread badge row
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              preview,
-                              style: TextStyle(
-                                fontSize: 13.5,
-                                height: 1.3,
-                                color: lastMsg == null && item.isNearby
-                                    ? AppColors.coral
-                                    : hasUnread
-                                        ? (isDark
-                                            ? AppColors.darkTextSecondary
-                                            : AppColors.textSecondary)
-                                        : (isDark
-                                            ? AppColors.darkTextMuted
-                                            : AppColors.textMuted),
-                                fontWeight: hasUnread
-                                    ? FontWeight.w600
-                                    : FontWeight.w500,
-                              ),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
+                      if (item.isNearby) ...[
+                        const SizedBox(width: 6),
+                        const Pill('Bluetooth', tone: Tone.blue),
+                      ],
+                      if (group?['membersVisible'] == 0)
+                        small(Icons.visibility_off_outlined),
+                      if (group?['membersCanMessage'] == 0)
+                        small(Icons.campaign_outlined),
+                      if (settings.isBlocked(item.id))
+                        small(Icons.block)
+                      else if (settings.isMuted(item.id))
+                        small(Icons.notifications_off_outlined),
+                    ],
+                  ),
+                  const SizedBox(height: 2),
+                  Row(
+                    children: [
+                      if (isMine && last.content != Message.deletedText) ...[
+                        MessageTicks(last.status),
+                        const SizedBox(width: 4),
+                      ],
+                      Expanded(
+                        child: Text(
+                          preview,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 13.5,
+                            color: muted,
+                            fontWeight:
+                                hasUnread ? FontWeight.w600 : FontWeight.w500,
                           ),
-                          if (widget.messageService.peerSettings
-                              .isBlocked(contact.pubkey))
-                            const Padding(
-                              padding: EdgeInsets.only(left: 6),
-                              child: Icon(Icons.block,
-                                  size: 15, color: AppColors.textMuted),
-                            )
-                          else if (widget.messageService.peerSettings
-                              .isMuted(contact.pubkey))
-                            const Padding(
-                              padding: EdgeInsets.only(left: 6),
-                              child: Icon(Icons.notifications_off_outlined,
-                                  size: 15, color: AppColors.textMuted),
-                            ),
-                          if (hasUnread) ...[
-                            const SizedBox(width: 8),
-                            _UnreadBadge(count: item.unread),
-                          ],
-                        ],
+                        ),
                       ),
                     ],
                   ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 10),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Text(
+                  last == null ? '' : _formatTime(last.timestamp),
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    color: hasUnread
+                        ? (isDark ? AppColors.online : AppColors.unread)
+                        : muted,
+                    fontWeight: hasUnread ? FontWeight.w800 : FontWeight.w500,
+                  ),
                 ),
+                const SizedBox(height: 5),
+                if (hasUnread)
+                  _UnreadBadge(count: item.unread)
+                else
+                  const SizedBox(height: 20),
               ],
             ),
-          ),
+          ],
         ),
       ),
     );
@@ -1093,7 +856,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
                   end: Alignment.bottomRight,
                   colors: [
                     AppColors.primary.withValues(alpha: 0.16),
-                    AppColors.coral.withValues(alpha: 0.12),
+                    AppColors.primary.withValues(alpha: 0.06),
                   ],
                 ),
               ),
@@ -1134,109 +897,6 @@ class _ChatsScreenState extends State<ChatsScreen> {
       context, DateTime.fromMillisecondsSinceEpoch(ts * 1000));
 }
 
-// ── Circular Avatar ───────────────────────────────────────────────────────────
-
-class _Avatar extends StatelessWidget {
-  final String name;
-  final String pubkey;
-  final String? localPath;
-  final String? picUrl;
-  final bool isOnline;
-  final double size;
-  final Color bgColor;
-
-  const _Avatar({
-    required this.name,
-    required this.pubkey,
-    this.localPath,
-    this.picUrl,
-    required this.isOnline,
-    required this.size,
-    required this.bgColor,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final dotSize = size * 0.26;
-    final borderWidth = 2.0;
-    final scaffoldBg = Theme.of(context).scaffoldBackgroundColor;
-
-    return Stack(
-      children: [
-        Container(
-          width: size,
-          height: size,
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            // Two-stop gradient from the seed colour — flat circles are the
-            // single biggest "default app" tell in a chat list.
-            gradient: LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              colors: [_lighten(bgColor, 0.18), bgColor],
-            ),
-            boxShadow: AppDepth.soft(bgColor, opacity: 0.16),
-          ),
-          clipBehavior: Clip.antiAlias,
-          child: localPath != null
-              ? Image.file(File(localPath!), fit: BoxFit.cover,
-                  errorBuilder: (_, __, ___) => _initials())
-              : picUrl != null && picUrl!.isNotEmpty
-                  ? CachedNetworkImage(
-                      imageUrl: picUrl!,
-                      fit: BoxFit.cover,
-                      errorWidget: (_, __, ___) => _initials(),
-                    )
-                  : _initials(),
-        ),
-        if (isOnline)
-          Positioned(
-            right: 0,
-            bottom: 0,
-            child: Container(
-              width: dotSize,
-              height: dotSize,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: AppColors.coral,
-                border: Border.all(color: scaffoldBg, width: borderWidth),
-              ),
-            ),
-          ),
-      ],
-    );
-  }
-
-  static Color _lighten(Color c, double amount) {
-    final hsl = HSLColor.fromColor(c);
-    return hsl
-        .withLightness((hsl.lightness + amount).clamp(0.0, 1.0))
-        .toColor();
-  }
-
-  Widget _initials() => Center(
-    child: Text(
-      nameInitial(name),
-      style: TextStyle(
-        fontSize: size * 0.38,
-        fontWeight: FontWeight.w800,
-        letterSpacing: -0.5,
-        color: Colors.white,
-      ),
-    ),
-  );
-}
-
-/// Shared avatar colour helpers.
-class _AvatarPalette {
-  static Color lighten(Color c, double amount) {
-    final hsl = HSLColor.fromColor(c);
-    return hsl
-        .withLightness((hsl.lightness + amount).clamp(0.0, 1.0))
-        .toColor();
-  }
-}
-
 // ── Unread badge ──────────────────────────────────────────────────────────────
 
 class _UnreadBadge extends StatelessWidget {
@@ -1247,26 +907,23 @@ class _UnreadBadge extends StatelessWidget {
   Widget build(BuildContext context) {
     final label = count > 99 ? '99+' : '$count';
     return Container(
-      constraints: const BoxConstraints(minWidth: 22),
-      height: 22,
+      constraints: const BoxConstraints(minWidth: 20),
+      height: 20,
       alignment: Alignment.center,
-      padding: const EdgeInsets.symmetric(horizontal: 7),
+      padding: const EdgeInsets.symmetric(horizontal: 6),
       decoration: BoxDecoration(
-        gradient: AppDepth.cobalt,
+        color: AppColors.unread,
         borderRadius: BorderRadius.circular(999),
-        boxShadow: AppDepth.lift(AppColors.primary),
       ),
       child: Text(
         label,
         style: const TextStyle(
-          fontSize: 11.5,
-          fontWeight: FontWeight.w800,
-          letterSpacing: -0.2,
-          color: Colors.white,
-        ),
+            fontSize: 11,
+            height: 1.2,
+            fontWeight: FontWeight.w800,
+            color: Colors.white),
       ),
-    ).animate().scale(
-        duration: 220.ms, curve: Curves.easeOutBack, begin: const Offset(0.7, 0.7));
+    );
   }
 }
 

@@ -104,7 +104,7 @@ if a decision is needed.
   ID instead of @username, "online" and "Good quality" only if really known.
   Each step: tests, analyze, push, then compare with phone screenshots.
   - [x] Colours, blue top bars, and the Chats / Radar / Campfire / Profile tabs
-  - [ ] Chats list
+  - [x] Chats list
   - [ ] One-to-one chat, online and offline (banner, waiting bubbles)
   - [ ] Group chat ("Delivered to 4 of 6" only if the server really counts it)
   - [ ] Radar

@@ -1,13 +1,21 @@
 class Message {
-  /// What a message deleted for everyone is replaced with.
   /// One line describing the message, for lists and replies. Media never shows
   /// its content: that is a file path or a link with its key.
   String get preview => switch (type) {
         'image' => '📷 Photo',
-        'voice_note' => '🎤 Voice message',
+        'voice_note' => '🎤 Voice note$_length',
         _ => content,
       };
 
+  /// " · 0:42" for voice notes, which keep their seconds in [replySnippet].
+  String get _length {
+    final secs = int.tryParse(replySnippet ?? '');
+    return secs == null || secs <= 0
+        ? ''
+        : ' · ${secs ~/ 60}:${(secs % 60).toString().padLeft(2, '0')}';
+  }
+
+  /// What a message deleted for everyone is replaced with.
   static const deletedText = '🚫 Message deleted';
 
   final String id;

@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:bitchat_messenger/core/labels.dart';
 import 'package:bitchat_messenger/core/demo_data.dart';
+import 'package:bitchat_messenger/core/read_receipts.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:bitchat_messenger/core/theme.dart';
@@ -848,6 +849,23 @@ class _SettingsScreenState extends State<_SettingsScreen> {
               onTap: _backupMessagesNow),
           const Divider(height: 1, indent: 20),
           _tile(Icons.network_check_outlined, 'Test Connection', onTap: _testConnection),
+          const Divider(height: 1, indent: 20),
+          ValueListenableBuilder(
+            valueListenable: ReadReceipts.enabled,
+            builder: (_, on, __) => SwitchListTile(
+              contentPadding: const EdgeInsets.symmetric(horizontal: 20),
+              secondary: const Icon(Icons.done_all,
+                  size: 22, color: AppColors.textMuted),
+              title: const Text('Read receipts',
+                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.w500)),
+              subtitle: const Text(
+                  'If off, others don\'t see when you read their messages, and '
+                  'you don\'t see when they read yours',
+                  style: TextStyle(fontSize: 12, color: AppColors.textMuted)),
+              value: on,
+              onChanged: ReadReceipts.set,
+            ),
+          ),
 
           if (kDebugMode) ...[
             const SizedBox(height: 24),
