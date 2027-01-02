@@ -38,6 +38,7 @@ class _Phone implements MessageService {
   final List<_Phone> air;
   final _Keys keys;
   final photos = <Message>[];
+  Message? lastSignal;
   late final fire =
       CampfireService(messageService: this, dbService: _Db(), keyManager: keys);
 
@@ -56,6 +57,7 @@ class _Phone implements MessageService {
   @override
   Future<void> sendBleSignal(String type, String content,
       {List<String>? toPubkeys}) async {
+    lastSignal = _message('signal', type, content);
     for (final p in air.toList()) {
       if (p == this) continue;
       if (toPubkeys?.contains(p.keys.publicKey) == false) continue;
@@ -168,6 +170,20 @@ void main() {
     // None of that keeps the real one out.
     await ravi.fire.handleSignal(sent);
     expect(photosOf(ravi), hasLength(1));
+  });
+
+  test('a text cannot be passed on as someone else\'s', () async {
+    List<FireMoment> texts() => ravi.fire.moments
+        .where((m) => m.kind == 'text' && !m.system)
+        .toList();
+    asha.air.remove(ravi); // out of range: only the outsider hears it
+    await asha.fire.sendMoment('hello');
+    final heard = asha.lastSignal!;
+    await ravi.fire.handleSignal(copy(heard, from: outsider.keys.publicKey));
+    expect(texts(), isEmpty);
+    await ravi.fire.handleSignal(heard);
+    expect(texts().single.senderPubkey, asha.keys.publicKey);
+    expect(texts().single.body, 'hello');
   });
 
   test('two copies arriving together show once', () async {

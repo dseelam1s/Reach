@@ -14,6 +14,7 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import 'package:bitchat_messenger/core/database_service.dart';
 import 'package:bitchat_messenger/core/key_manager.dart';
+import 'package:bitchat_messenger/core/message_cipher.dart';
 import 'package:bitchat_messenger/core/nip44.dart';
 import 'package:bitchat_messenger/core/nostr_service.dart';
 import 'package:bitchat_messenger/core/peer_settings_service.dart';
@@ -269,8 +270,21 @@ void main() {
     await settle();
   }
 
-  Future<String> openAsPeer(String cipher) =>
-      Nip44().decrypt(peerKey, me, cipher);
+  Future<String> openAsPeer(String cipher) async {
+    final sealed = jsonDecode(await Nip44().decrypt(peerKey, me, cipher));
+    expect(sealed['to'], peer);
+    return sealed['content'] as String;
+  }
+
+  /// What [peer]'s phone would send me.
+  Future<String> sealed(String id, String content,
+          {String type = 'text', String? key, String? to}) =>
+      MessageCipher().seal(
+          privateKey: key ?? peerKey,
+          recipient: to ?? me,
+          messageId: id,
+          type: type,
+          content: content);
 
   Future<String> voiceFile(String name) async {
     final f = File('${tmp.path}/$name.m4a');
@@ -306,7 +320,7 @@ void main() {
           'type': 'dm',
           'messageId': 'in1',
           'senderPubkey': peer,
-          'encryptedContent': await Nip44().encrypt(peerKey, me, 'hi'),
+          'encryptedContent': await sealed('in1', 'hi'),
           'timestamp': ago(1),
           'messageType': 'text',
         });
@@ -478,14 +492,14 @@ void main() {
             'type': envelope,
             'messageId': 'r-$envelope',
             'senderPubkey': peer,
-            'encryptedContent': await Nip44().encrypt(
-                peerKey,
-                me,
+            'encryptedContent': await sealed(
+                'r-$envelope',
                 jsonEncode({
                   '__type': 'reaction',
                   'targetId': 'target',
                   'emoji': '👍',
-                })),
+                }),
+                type: 'reaction'),
             'timestamp': ago(1),
             'messageType': 'reaction',
           });
@@ -569,7 +583,7 @@ void main() {
           'type': 'dm',
           'messageId': id,
           'senderPubkey': peer,
-          'encryptedContent': await Nip44().encrypt(peerKey, me, 'hi'),
+          'encryptedContent': await sealed(id, 'hi'),
           'timestamp': ago(1),
           'messageType': 'text',
         });
@@ -703,7 +717,7 @@ void main() {
         receiverPubkey: to ?? me,
         content: garbled
             ? 'not a cipher'
-            : await Nip44().encrypt(peerKey, to ?? me, content),
+            : await sealed(id, content, type: type, to: to),
         type: type,
         timestamp: ago(1),
         status: 'delivered',
@@ -834,12 +848,13 @@ void main() {
 
     /// A receipt for [id], encrypted with [key] and claiming to be from peer.
     Future<void> receipt(String id, String hash, {String? key}) async {
+      final receiptId = 'rcpt-$id-${hash.hashCode}-${key.hashCode}';
       mesh.incoming.add(Message(
-        id: 'rcpt-$id-${hash.hashCode}-${key.hashCode}',
+        id: receiptId,
         senderPubkey: peer,
         receiverPubkey: me,
-        content: await Nip44().encrypt(
-            key ?? peerKey, me, jsonEncode({'id': id, 'hash': hash})),
+        content: await sealed(receiptId, jsonEncode({'id': id, 'hash': hash}),
+            type: 'mesh_receipt', key: key),
         type: 'mesh_receipt',
         timestamp: ago(0),
         transport: 'bitchat',
@@ -853,7 +868,7 @@ void main() {
           id: id,
           senderPubkey: peer,
           receiverPubkey: me,
-          content: await Nip44().encrypt(key ?? peerKey, me, text),
+          content: await sealed(id, text, key: key),
           timestamp: ago(1),
           transport: 'bitchat',
           meshEncrypted: true,
@@ -1130,8 +1145,9 @@ void main() {
           'type': 'dm',
           'messageId': id,
           'senderPubkey': peer,
-          'encryptedContent': await Nip44().encrypt(
-              peerKey, me, content is String ? content : jsonEncode(content)),
+          'encryptedContent': await sealed(
+              id, content is String ? content : jsonEncode(content),
+              type: type),
           'timestamp': ago(1),
           'messageType': type,
         });
@@ -1200,6 +1216,77 @@ void main() {
         await receive('d3', delete('late'), type: 'delete');
         await receive('late', 'secret');
         expect(await content('late'), Message.deletedText);
+      });
+    });
+  });
+
+  group('a captured message', () {
+    Future<void> viaMesh(Message m) async {
+      mesh.incoming.add(m);
+      await settle();
+    }
+
+    Message mail(String id, String content, {String type = 'text'}) => Message(
+        id: id,
+        senderPubkey: peer,
+        receiverPubkey: me,
+        content: content,
+        type: type,
+        timestamp: ago(1),
+        transport: 'bitchat',
+        meshEncrypted: true);
+
+    test('works only under its own id', () async {
+      await withServer(() async {
+        await start(internet: false);
+        final data = await sealed('real', 'send 500');
+        await viaMesh(mail('again', data));
+        expect(await db.getMessage('again'), isNull);
+        await viaMesh(mail('real', data));
+        expect((await db.getMessage('real'))!.content, 'send 500');
+      });
+    });
+
+    test('cannot come back to its sender as the other person\'s', () async {
+      await withServer(() async {
+        mesh.isActive = true;
+        mesh.nearbyPubkeys = {peer};
+        await start(internet: false);
+        final id = (await service.sendMessage(peer, 'yes, I agree'))!;
+        final mine = mesh.sent.single.content;
+        await (await db.database).delete('messages');
+        await viaMesh(mail(id, mine));
+        expect(await db.getMessage(id), isNull);
+      });
+    });
+
+    test('keeps the type its sender gave it', () async {
+      await withServer(() async {
+        await start(internet: false);
+        await viaMesh(mail('t', await sealed('t', 'hi'), type: 'voice_note'));
+        expect((await db.getMessage('t'))!.type, 'text');
+      });
+    });
+
+    test('is never confirmed as delivered when it is refused', () async {
+      await withServer(() async {
+        service.setSignalingService(socket);
+        await start(internet: true);
+        for (final (id, data) in [
+          ('other', await sealed('real', 'hi')),
+          ('old', await Nip44().encrypt(peerKey, me, 'hi')), // not sealed
+        ]) {
+          await service.handleWebSocketPayload({
+            'type': 'dm',
+            'messageId': id,
+            'senderPubkey': peer,
+            'encryptedContent': data,
+            'timestamp': ago(1),
+            'messageType': 'text',
+          });
+          expect(await db.getMessage(id), isNull);
+        }
+        expect(socket.sent, isEmpty);
       });
     });
   });

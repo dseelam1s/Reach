@@ -10,6 +10,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:bitchat_messenger/core/database_service.dart';
 import 'package:bitchat_messenger/core/key_manager.dart';
 import 'package:bitchat_messenger/core/media_store.dart';
+import 'package:bitchat_messenger/core/message_cipher.dart';
 import 'package:bitchat_messenger/core/nip44.dart';
 import 'package:bitchat_messenger/core/server_service.dart';
 import 'package:bitchat_messenger/core/signaling_service.dart';
@@ -28,6 +29,7 @@ class GroupService {
   final KeyManager _keyManager;
   final _keyApi = KeyApi();
   final _nip44 = Nip44();
+  final _messageCipher = MessageCipher();
   SignalingService? _signaling;
 
   final _controller = StreamController<String>.broadcast();
@@ -100,8 +102,7 @@ class GroupService {
         'membersCanMessage': membersCanMessage,
       });
       try {
-        final ct = await _nip44.encrypt(myPriv, memberPub, invite);
-        _sendDm(memberPub, ct);
+        await _sendDm(memberPub, invite);
       } catch (_) {}
     }
     return groupId;
@@ -390,14 +391,22 @@ class GroupService {
     return true;
   }
 
-  void _sendDm(String recipientPubkey, String encryptedContent) {
+  Future<void> _sendDm(String recipientPubkey, String content) async {
+    final privateKey = _keyManager.privateKey;
+    if (privateKey == null) return;
+    Future<String> seal(String id) => _messageCipher.seal(
+        privateKey: privateKey,
+        recipient: recipientPubkey,
+        messageId: id,
+        type: 'dm',
+        content: content);
     final messageId = _keyManager.generateMessageId();
     final ts = DateTime.now().millisecondsSinceEpoch ~/ 1000;
     _signaling?.send({
       'type': 'dm',
       'recipientPubkey': recipientPubkey,
       'messageId': messageId,
-      'encryptedContent': encryptedContent,
+      'encryptedContent': await seal(messageId),
       'timestamp': ts,
       'senderName': _keyManager.username ?? '',
     });
@@ -406,11 +415,12 @@ class GroupService {
     // side; the receiver's handleInvite ignores duplicates).
     final myPub = _keyManager.publicKey;
     if (myPub != null) {
+      final copyId = '$messageId:r';
       ServerService().relayMeshMessage(
-        messageId: '$messageId:r',
+        messageId: copyId,
         senderPubkey: myPub,
         receiverPubkey: recipientPubkey,
-        encryptedContent: encryptedContent,
+        encryptedContent: await seal(copyId),
         timestamp: ts,
         senderName: _keyManager.username ?? '',
       );

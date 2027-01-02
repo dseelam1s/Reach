@@ -14,6 +14,7 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import 'package:bitchat_messenger/core/database_service.dart';
 import 'package:bitchat_messenger/core/key_manager.dart';
+import 'package:bitchat_messenger/core/message_cipher.dart';
 import 'package:bitchat_messenger/core/nip44.dart';
 import 'package:bitchat_messenger/core/peer_settings_service.dart';
 import 'package:bitchat_messenger/core/server_service.dart';
@@ -108,6 +109,8 @@ void main() {
   late GroupService groups;
   late bool uploadsWork;
   late int uploads;
+  // The server client is made once, so this is shared by all tests.
+  final relayed = <Map<String, dynamic>>[];
 
   GroupService newService() =>
       GroupService(db: db, keyManager: keys)..setSignaling(socket);
@@ -117,6 +120,9 @@ void main() {
   T withServer<T>(T Function() body) => http.runWithClient(
       body,
       () => MockClient((req) async {
+            if (req.url.path.endsWith('/relay/')) {
+              relayed.add(jsonDecode(req.body) as Map<String, dynamic>);
+            }
             if (!req.url.path.endsWith('upload/')) {
               return http.Response('{}', 200);
             }
@@ -156,6 +162,7 @@ void main() {
     GroupService.ackTimeout = const Duration(milliseconds: 50);
     uploadsWork = true;
     uploads = 0;
+    relayed.clear();
     await (await db.database).delete('messages');
     await db.upsertGroup({
       'groupId': 'g1',
@@ -178,6 +185,32 @@ void main() {
       Nip44().decrypt(groupKey, groupPub, sent['encryptedContent'] as String);
 
   Future<File> picked() => File('${tmp.path}/picked.jpg').writeAsBytes([1, 2]);
+
+  test('both copies of an invite open for the invited person', () async {
+    final friendKey = keyApi.generatePrivateKey();
+    final friend = keyApi.getPublicKey(friendKey);
+    final id = await withServer(() => groups.createGroup(
+        name: 'Trip', membersVisible: true, members: [friend]));
+    // The stored copy is sent in the background.
+    for (var i = 0; i < 100 && relayed.isEmpty; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+    }
+    final live = socket.sent.single, stored = relayed.single;
+    expect(live['messageId'], isNot(stored['message_id']));
+    for (final (messageId, data) in [
+      (live['messageId'], live['encryptedContent']),
+      (stored['message_id'], stored['encrypted_content']),
+    ]) {
+      final opened = await MessageCipher().open(
+          privateKey: friendKey,
+          me: friend,
+          sender: me,
+          messageId: messageId as String,
+          data: data as String);
+      final invite = jsonDecode(opened.content) as Map;
+      expect((invite['__type'], invite['groupId']), ('group_invite', id));
+    }
+  });
 
   test('is sent only when the server confirms it', () async {
     socket.answer = null;

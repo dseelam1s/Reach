@@ -77,6 +77,7 @@ class Message {
   }
 
   Message copyWith({
+    String? type,
     String? content,
     String? status,
     String? transport,
@@ -89,7 +90,7 @@ class Message {
       senderPubkey: senderPubkey,
       receiverPubkey: receiverPubkey,
       content: content ?? this.content,
-      type: type,
+      type: type ?? this.type,
       timestamp: timestamp,
       ttl: ttl ?? this.ttl,
       status: status ?? this.status,

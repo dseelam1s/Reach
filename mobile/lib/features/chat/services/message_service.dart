@@ -7,13 +7,12 @@ import 'package:flutter/foundation.dart' show debugPrint, visibleForTesting;
 import 'package:path_provider/path_provider.dart';
 
 import 'package:connectivity_plus/connectivity_plus.dart';
-import 'package:nostr_tools/nostr_tools.dart' show Nip04;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:bitchat_messenger/core/bounded_set.dart';
 import 'package:bitchat_messenger/core/constants.dart';
 import 'package:bitchat_messenger/core/key_manager.dart';
 import 'package:bitchat_messenger/core/media_store.dart';
-import 'package:bitchat_messenger/core/nip44.dart';
+import 'package:bitchat_messenger/core/message_cipher.dart';
 import 'package:bitchat_messenger/core/photo_cipher.dart';
 import 'package:bitchat_messenger/core/peer_settings_service.dart';
 import 'package:bitchat_messenger/core/visibility_service.dart';
@@ -33,8 +32,7 @@ class MessageService {
   final DatabaseService _dbService;
   final KeyManager _keyManager;
   final Connectivity _connectivity = Connectivity();
-  final _nip04 = Nip04(); // kept for backward-compatible decryption
-  final _nip44 = Nip44(); // new default encryption
+  final _messageCipher = MessageCipher();
   final _photoCipher = PhotoCipher();
 
   final _messageController = StreamController<Message>.broadcast();
@@ -310,7 +308,7 @@ class MessageService {
         meshEncrypted:  true,
         transport:      'websocket',
       );
-      await _onMessageReceived(msg);
+      if (!await _onMessageReceived(msg)) return;
 
       // Instantly send delivery receipt back via WebSocket
       _signalingService?.send({
@@ -650,10 +648,12 @@ class MessageService {
       await _dbService.updateMessageContent(messageId, url);
       _messageController.add(optimistic.copyWith(content: url));
 
-      final encryptedUrl = await _nip44.encrypt(
-        _keyManager.privateKey!,
-        receiverPubkey,
-        url,
+      final encryptedUrl = await _messageCipher.seal(
+        privateKey: _keyManager.privateKey!,
+        recipient: receiverPubkey,
+        messageId: messageId,
+        type: 'image',
+        content: url,
       );
 
       bool sent = await _sendOverSocket({
@@ -1045,7 +1045,7 @@ class MessageService {
             meshEncrypted:  true,
             transport:      'server',
           );
-          await _onMessageReceived(msg);
+          if (!await _onMessageReceived(msg)) continue;
 
           // Send read receipt when chat is open — for now mark delivered
           ServerService().sendReceipt(msg.id, 'delivered');
@@ -1109,7 +1109,7 @@ class MessageService {
     return false;
   }
 
-  // Encrypt message content for mesh transport using NIP-44 (XChaCha20-Poly1305)
+  // Encrypt message content for its recipient, see MessageCipher.
   // Returns null if encryption fails — caller must not send plaintext over mesh
   Future<Message?> _encryptForMesh(Message message) async {
     if (_keyManager.privateKey == null) return null;
@@ -1121,10 +1121,12 @@ class MessageService {
       return message;
     }
     try {
-      final encrypted = await _nip44.encrypt(
-        _keyManager.privateKey!,
-        message.receiverPubkey,
-        message.content,
+      final encrypted = await _messageCipher.seal(
+        privateKey: _keyManager.privateKey!,
+        recipient: message.receiverPubkey,
+        messageId: message.id,
+        type: message.type,
+        content: message.content,
       );
       return message.copyWith(content: encrypted, meshEncrypted: true);
     } catch (_) {
@@ -1132,53 +1134,49 @@ class MessageService {
     }
   }
 
-  // Decrypt mesh message content — NIP-44 first, fallback to NIP-04
+  // Comes back still marked as encrypted if it can't be trusted.
   Future<Message> _decryptFromMesh(Message message) async {
-    if (_keyManager.privateKey == null) return message;
+    final me = _keyManager.publicKey;
+    if (_keyManager.privateKey == null || me == null) return message;
     if (!message.meshEncrypted) return message;
     if (message.type == 'delivery_receipt' || message.type == 'status_update') {
       return message;
     }
     try {
-      if (Nip44.isNip44(message.content)) {
-        final decrypted = await _nip44.decrypt(
-          _keyManager.privateKey!,
-          message.senderPubkey,
-          message.content,
-        );
-        return message.copyWith(content: decrypted, meshEncrypted: false);
-      } else {
-        // Fallback to NIP-04 for older messages
-        final decrypted = _nip04.decrypt(
-          _keyManager.privateKey!,
-          message.senderPubkey,
-          message.content,
-        );
-        return message.copyWith(content: decrypted, meshEncrypted: false);
-      }
+      final opened = await _messageCipher.open(
+        privateKey: _keyManager.privateKey!,
+        me: me,
+        sender: message.senderPubkey,
+        messageId: message.id,
+        data: message.content,
+      );
+      return message.copyWith(
+          type: opened.type, content: opened.content, meshEncrypted: false);
     } catch (_) {
       return message;
     }
   }
 
-  Future<void> _onMessageReceived(Message message) async {
+  /// False if it isn't what its sender wrote, or is encrypted in a way this
+  /// version can't read. It must not be confirmed as delivered then.
+  Future<bool> _onMessageReceived(Message message) async {
     // The server already holds back blocked senders; this covers Bluetooth
     // and anything that was on its way when they were blocked.
-    if (peerSettings.isBlocked(message.senderPubkey)) return;
+    if (peerSettings.isBlocked(message.senderPubkey)) return true;
 
     // ── Step 1: Drop ephemeral types that must never be stored ────────────────
     // Typing indicators are handled by BitChatService via typingStream.
     // If one leaks through here (e.g. old BLE path), drop it silently.
-    if (message.type == AppConstants.typeTypingIndicator) return;
+    if (message.type == AppConstants.typeTypingIndicator) return true;
 
     // ── Clink / Campfire BLE signals — routed to their services, never stored
     if (message.type == 'clink') {
       onClinkSignal?.call(message);
-      return;
+      return true;
     }
     if (message.type.startsWith('fire_')) {
       onFireSignal?.call(message);
-      return;
+      return true;
     }
 
     // ── Step 2: Delivery receipts — never encrypted, handle immediately ───────
@@ -1186,7 +1184,7 @@ class MessageService {
     // so only WebSocket receipts update tick status. The WS handler intercepts
     // delivery_receipt before calling _onMessageReceived, so anything reaching
     // here with that type came via BLE — drop it.
-    if (message.type == 'delivery_receipt') return;
+    if (message.type == 'delivery_receipt') return true;
 
     // ── Step 3: Decrypt before ALL other type-specific handling ───────────────
     // Read receipts, group invites, and call signals all need plaintext content.
@@ -1201,7 +1199,7 @@ class MessageService {
       if (message.receiverPubkey == _keyManager.publicKey) {
         await _handleBleReceivedImage(message);
       }
-      return;
+      return true;
     }
 
     // Being able to decrypt it is what proves who sent it. Without that, anyone
@@ -1210,12 +1208,12 @@ class MessageService {
     if (decrypted.meshEncrypted
         ? viaMesh || message.type != 'read_receipt'
         : viaMesh && !message.meshEncrypted) {
-      return;
+      return false;
     }
 
     if (decrypted.type == 'mesh_receipt') {
       if (message.meshEncrypted) await _onMeshReceipt(decrypted);
-      return;
+      return true;
     }
 
     // ── Step 5: JSON-wrapped sub-types (read receipts, invites, call signals) ─
@@ -1232,12 +1230,12 @@ class MessageService {
               await _onReadReceipt(originalMessageId, decrypted.senderPubkey);
             }
           }
-          return;
+          return true;
         }
         if (parsed['__type'] == 'group_invite') {
           // New groups system: full invite payload with the group key.
           onGroupInviteData?.call(Map<String, dynamic>.from(parsed));
-          return;
+          return true;
         }
         // ── WebRTC call signals ──
         final callType = parsed['__type'] as String? ?? '';
@@ -1273,7 +1271,7 @@ class MessageService {
             case 'call_busy':
               onCallBusy?.call(callId);
           }
-          return; // never store call signals as chat messages
+          return true; // never store call signals as chat messages
         }
       }
     } catch (_) {
@@ -1318,8 +1316,8 @@ class MessageService {
           case 'reaction':
             final targetId = parsed['targetId'] as String? ?? '';
             final emoji = parsed['emoji'] as String? ?? '';
-            if (targetId.isEmpty || emoji.isEmpty) return;
-            if (await _dbService.hasSeenMessage(decrypted.id)) return;
+            if (targetId.isEmpty || emoji.isEmpty) return true;
+            if (await _dbService.hasSeenMessage(decrypted.id)) return true;
             final reactionRow = Message(
               id: decrypted.id,
               senderPubkey: decrypted.senderPubkey,
@@ -1333,11 +1331,11 @@ class MessageService {
             );
             await _dbService.insertMessage(reactionRow);
             _messageController.add(reactionRow);
-            return;
+            return true;
           case 'delete':
             final targetId = parsed['targetId'] as String? ?? '';
-            if (targetId.isEmpty) return;
-            if (await _dbService.hasSeenMessage(decrypted.id)) return;
+            if (targetId.isEmpty) return true;
+            if (await _dbService.hasSeenMessage(decrypted.id)) return true;
             // Remembered, in case the message itself is still on its way.
             await _dbService.insertMessage(Message(
               id: decrypted.id,
@@ -1352,7 +1350,7 @@ class MessageService {
             ));
             if (!await _dbService.tombstoneMessage(
                 targetId, decrypted.senderPubkey)) {
-              return;
+              return true;
             }
             _messageController.add(Message(
               id: targetId,
@@ -1363,7 +1361,7 @@ class MessageService {
               timestamp: decrypted.timestamp,
               status: 'read',
             ));
-            return;
+            return true;
         }
       }
     } catch (_) {}
@@ -1375,11 +1373,11 @@ class MessageService {
     // ── Step 6: Regular text / image (URL) / voice_note messages ────────────
     // In-memory guard prevents duplicate emit when Nostr + BLE deliver
     // the same message concurrently before either DB write commits.
-    if (_processingIds.contains(storedMessage.id)) return;
+    if (_processingIds.contains(storedMessage.id)) return true;
     _processingIds.add(storedMessage.id);
 
     final seen = await _dbService.hasSeenMessage(storedMessage.id);
-    if (seen) return;
+    if (seen) return true;
 
     await _dbService.insertMessage(storedMessage);
     _messageController.add(storedMessage);
@@ -1396,7 +1394,7 @@ class MessageService {
     // If sender has no name/photo yet and we have internet, silently fetch
     // their profile from server so they show with a name instead of a raw pubkey.
     _resolveUnknownSender(decrypted.senderPubkey);
-
+    return true;
   }
 
   void _announceMeshMessage(Message m) {

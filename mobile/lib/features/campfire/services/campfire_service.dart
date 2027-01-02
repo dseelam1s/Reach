@@ -258,6 +258,7 @@ class CampfireService {
       _firePub!,
       jsonEncode({
         'mid': id,
+        'from': myPub,
         'name': _myName,
         'body': body.trim(),
         'burnOnly': burnOnly,
@@ -488,6 +489,8 @@ class CampfireService {
     } catch (_) {
       return;
     }
+    // Nobody outside the fire can pass it on as someone else's.
+    if (inner['from'] != from) return;
     final mid = inner['mid'] as String? ?? '';
     if (mid.isEmpty || _seenMomentIds.contains(mid)) return;
     _seenMomentIds.add(mid);
