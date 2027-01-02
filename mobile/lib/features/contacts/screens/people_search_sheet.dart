@@ -4,7 +4,58 @@ import 'package:flutter/material.dart';
 import 'package:bitchat_messenger/core/labels.dart';
 import 'package:bitchat_messenger/core/server_service.dart';
 import 'package:bitchat_messenger/core/theme.dart';
+import 'package:bitchat_messenger/features/chat/services/message_service.dart';
 import 'package:bitchat_messenger/features/contacts/models/contact.dart';
+
+/// Under the results of a search in my own chats or contacts: look for someone
+/// I don't have yet.
+class FindPeopleTile extends StatelessWidget {
+  const FindPeopleTile({
+    super.key,
+    required this.query,
+    required this.contacts,
+    required this.messageService,
+    required this.onOpen,
+    required this.onSaved,
+  });
+
+  final String query;
+  final List<Contact> contacts;
+  final MessageService messageService;
+  final void Function(Contact contact) onOpen;
+  final Future<void> Function() onSaved;
+
+  @override
+  Widget build(BuildContext context) => ListTile(
+        contentPadding: const EdgeInsets.symmetric(horizontal: 2),
+        leading: const CircleAvatar(
+          radius: 24,
+          backgroundColor: AppColors.primary,
+          child: Icon(Icons.person_search_outlined, color: Colors.white),
+        ),
+        title: Text('Find “$query” on Reach'),
+        subtitle: const Text('By name or 8-digit ID'),
+        onTap: () => showModalBottomSheet<void>(
+          context: context,
+          isScrollControlled: true,
+          builder: (ctx) => PeopleSearchSheet(
+            query: query,
+            isContact: (pubkey) => contacts.any((c) => c.pubkey == pubkey),
+            onOpen: (pubkey, name) {
+              Navigator.pop(ctx);
+              onOpen(contacts.where((c) => c.pubkey == pubkey).firstOrNull ??
+                  Contact(pubkey: pubkey, name: name));
+            },
+            onSave: (pubkey, name) async {
+              await messageService.dbService.insertContact(Contact(
+                  pubkey: pubkey, name: name.startsWith('#') ? null : name));
+              messageService.triggerContactsBackup();
+              await onSaved();
+            },
+          ),
+        ),
+      );
+}
 
 /// Finds someone far away by name or number ID.
 class PeopleSearchSheet extends StatefulWidget {

@@ -6,6 +6,7 @@ import 'package:bitchat_messenger/core/labels.dart';
 import 'package:bitchat_messenger/core/theme.dart';
 import 'package:bitchat_messenger/features/calls/models/call_log.dart';
 import 'package:bitchat_messenger/features/contacts/models/contact.dart';
+import 'package:bitchat_messenger/features/contacts/screens/people_search_sheet.dart';
 import 'package:bitchat_messenger/features/calls/services/call_service.dart';
 import 'package:bitchat_messenger/core/database_service.dart';
 import 'package:bitchat_messenger/features/chat/services/message_service.dart';
@@ -921,6 +922,7 @@ class _ContactsTabState extends State<_ContactsTab> {
   @override
   Widget build(BuildContext context) {
     final nearby = widget.messageService.nearbyUsers;
+    final query = _searchController.text.trim();
 
     return Scaffold(
       body: Column(
@@ -956,16 +958,27 @@ class _ContactsTabState extends State<_ContactsTab> {
             ),
           ),
           Expanded(
-            child: _filtered.isEmpty
+            child: _filtered.isEmpty && query.isEmpty
                 ? _buildEmpty()
                 : ListView.separated(
                     padding: const EdgeInsets.only(bottom: 100),
-                    itemCount: _filtered.length,
+                    itemCount: _filtered.length + (query.isEmpty ? 0 : 1),
                     separatorBuilder: (_, __) => const Padding(
                       padding: EdgeInsets.only(left: 86),
                       child: Divider(height: 1),
                     ),
-                    itemBuilder: (_, i) => _buildContactTile(_filtered[i], nearby),
+                    itemBuilder: (_, i) => i < _filtered.length
+                        ? _buildContactTile(_filtered[i], nearby)
+                        : Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 20),
+                            child: FindPeopleTile(
+                              query: query,
+                              contacts: _allContacts,
+                              messageService: widget.messageService,
+                              onOpen: _openChat,
+                              onSaved: _loadContacts,
+                            ),
+                          ),
                   ),
           ),
         ],
@@ -1155,21 +1168,6 @@ class _ContactsTabState extends State<_ContactsTab> {
   }
 
   Widget _buildEmpty() {
-    final isSearching = _searchController.text.isNotEmpty;
-
-    if (isSearching) {
-      return Center(
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(Icons.search_off, size: 40, color: AppColors.textMuted.withAlpha(80)),
-            const SizedBox(height: 16),
-            const Text('No contacts match', style: TextStyle(fontSize: 15)),
-          ],
-        ),
-      );
-    }
-
     return Center(
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 40),

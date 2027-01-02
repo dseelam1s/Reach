@@ -375,35 +375,12 @@ class _ChatsScreenState extends State<ChatsScreen> {
   }
 
   /// Under the search results: look for someone I don't have yet.
-  Widget _buildFindPeople() => ListTile(
-        contentPadding: const EdgeInsets.symmetric(horizontal: 2),
-        leading: const CircleAvatar(
-          radius: 24,
-          backgroundColor: AppColors.primary,
-          child: Icon(Icons.person_search_outlined, color: Colors.white),
-        ),
-        title: Text('Find “${_search.text.trim()}” on Reach'),
-        subtitle: const Text('By name or 8-digit ID'),
-        onTap: () => showModalBottomSheet<void>(
-          context: context,
-          isScrollControlled: true,
-          builder: (ctx) => PeopleSearchSheet(
-            query: _search.text.trim(),
-            isContact: (pubkey) => _contacts.any((c) => c.pubkey == pubkey),
-            onOpen: (pubkey, name) {
-              Navigator.pop(ctx);
-              _openDm(
-                  _contacts.where((c) => c.pubkey == pubkey).firstOrNull ??
-                      Contact(pubkey: pubkey, name: name));
-            },
-            onSave: (pubkey, name) async {
-              await widget.dbService.insertContact(Contact(
-                  pubkey: pubkey, name: name.startsWith('#') ? null : name));
-              widget.messageService.triggerContactsBackup();
-              await _loadAll();
-            },
-          ),
-        ),
+  Widget _buildFindPeople() => FindPeopleTile(
+        query: _search.text.trim(),
+        contacts: _contacts,
+        messageService: widget.messageService,
+        onOpen: _openDm,
+        onSaved: _loadAll,
       );
 
   void _openCalls({bool contacts = false}) {

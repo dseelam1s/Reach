@@ -94,6 +94,7 @@ if a decision is needed.
 - [x] Profile: the clock and battery are readable; Radar's subtitle fits
 - [x] A dropped call gets a fair chance to come back: up to 45 seconds, each try
   has time to finish, and the phone that was away asks for a new one at once
+- [x] New chat also finds people who aren't a contact yet, by name or ID
 
 ## Next, in order
 
@@ -109,8 +110,6 @@ if a decision is needed.
   still reach the call plugin. Until then the test build stays on Xcode 26
 - [ ] **Waiting for phones** — send a photo and a voice note between two phones
   (the live server side is tested)
-- [ ] New chat: typing the ID of someone who isn't a contact ends in "No contacts
-  match". Offer to search everyone, as Radar's search does
 - [ ] A message carried to the server by someone else's phone should also reach a
   connected receiver at once (`apps/relay`); now it waits for a reconnect
 - [ ] Real-phone test fixes: whatever the two-iPhone mesh test finds

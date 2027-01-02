@@ -285,3 +285,5 @@ with the new app, over the live server. Still going on.
   as soon as it is back, and the limit is 45 seconds instead of 30. Repeated on the
   Realme: after 25 seconds without internet the same call came back.
 - Works: restoring an account on a new phone with ID and password.
+- Fixed: typing the ID of someone new in "New chat" led nowhere; it now offers to
+  find them on Reach, as the Chats search does.
